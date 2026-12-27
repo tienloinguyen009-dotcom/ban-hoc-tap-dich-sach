@@ -11,6 +11,7 @@ const send=(m,u,b)=>json(u,{method:m,headers:{"Content-Type":"application/json"}
 
 for(const id of["src","tgt"])for(const k in LANGS)$(id).append(el("option",{value:k,textContent:LANGS[k]}));
 $("src").value="en";$("tgt").value="vi";
+$("style").value=store.get("bht_style")||"catholic";$("style").onchange=()=>store.set("bht_style",$("style").value);
 function theme(t){document.documentElement.dataset.theme=t;store.set("bht_theme",t);document.querySelectorAll("#tg button").forEach(b=>b.classList.toggle("on",b.dataset.t==t))}
 document.querySelectorAll("#tg button").forEach(b=>b.onclick=()=>theme(b.dataset.t));theme(document.documentElement.dataset.theme);
 const countG=()=>$("gn").textContent=$("glossary").value.split("\n").filter(l=>/(=|→|\t|,|->)/.test(l)).length;
@@ -20,13 +21,29 @@ $("gfile").onchange=async e=>{const f=e.target.files[0];if(f){$("glossary").valu
 $("prov").onchange=()=>$("model").value={gemini:"gemini-3.5-flash-lite",openai:"gpt-5-mini",demo:""}[$("prov").value];
 const ai=()=>({provider:$("prov").value,model:$("model").value.trim(),api_key:$("key").value.trim()});
 $("test").onclick=async()=>{if($("prov").value=="demo")return say("ast","Chế độ chạy thử không cần key.","ok");say("ast","⏳ …");
- try{say("ast","✅ "+(await json("/api/test-ai",{method:"POST",body:form(ai())})).message,"ok")}catch(e){say("ast","❌ "+e.message,"er")}};
+ try{say("ast","✅ "+(await json("/api/test-ai",{method:"POST",body:form(ai())})).message,"ok")}catch(e){say("ast","❌ "+e.message,"er")}$("kbox").hidden=false;kShow()};
+
+/* ---- tình trạng key ---- */
+const KST={ok:"✅ Đang hoạt động",minute:"⏳ Hết hạn mức tạm thời (429)",day:"⛔ Hết hạn mức ngày",invalid:"❌ Key sai hoặc bị từ chối",busy:"🔥 Máy chủ AI quá tải",net:"📡 Lỗi mạng / quá thời gian chờ",error:"⚠️ Lỗi khác","":"⚪ Chưa dùng"};
+const dur=s=>s<60?s+" giây":s<3600?Math.ceil(s/60)+" phút":Math.ceil(s/3600)+" giờ";
+let kBusy=false;
+async function kShow(){const box=$("kbox");if(box.hidden||kBusy)return;kBusy=true;
+ try{const{keys}=await json("/api/key-status",{method:"POST",body:form({model:$("model").value.trim(),api_key:$("key").value.trim()})});
+  if(!keys.length){box.replaceChildren(el("div",{className:"st",textContent:"Chưa nhập API key."}));return}
+  const row=(cells,tag)=>el("tr",{},...cells.map(c=>el(tag||"td",{textContent:c})));
+  const rows=keys.map(k=>{const tr=row([`${k.i} (…${k.tail})`,KST[k.kind]||KST.error,k.wait?"sau "+dur(k.wait):k.kind=="invalid"?"cần thay key":"sẵn sàng",`${k.ok} / ${k.fail}`,k.ago==null?"—":dur(k.ago)+" trước"]);tr.title=k.msg;return tr});
+  const ready=keys.filter(k=>!k.wait&&k.kind!="invalid").length;
+  box.replaceChildren(el("div",{className:"st",textContent:`${ready}/${keys.length} key sẵn sàng`}),el("table",{},row(["Key","Tình trạng","Thử lại","Được / lỗi","Lần gần nhất"],"th"),...rows),
+   el("div",{className:"st",textContent:"Google không cho biết còn bao nhiêu hạn mức; bảng chỉ ghi kết quả các lần gọi từ web này. Hạn mức ngày của Gemini đặt lại lúc nửa đêm giờ Thái Bình Dương (khoảng 14:00–15:00 giờ Việt Nam)."}))
+ }catch(e){box.replaceChildren(el("div",{className:"st er",textContent:"Không lấy được tình trạng: "+e.message}))}finally{kBusy=false}}
+$("kbtn").onclick=()=>{$("kbox").hidden=!$("kbox").hidden;kShow()};
+setInterval(()=>{if(!document.hidden)kShow()},3000);
 
 /* ---- tải file ---- */
 const jobs=new Map();
 const remember=()=>store.set("bht_jobs",JSON.stringify([...jobs.keys()]));
 async function upload(list){for(const f of list){say("ust",`⏳ Đang đọc ${f.name}… (PDF scan / ảnh cần OCR nên lâu hơn)`);
- try{const j=await json("/api/jobs",{method:"POST",body:form({file:f,src:$("src").value,tgt:$("tgt").value,glossary:$("glossary").value,domain:$("domain").value})});
+ try{const j=await json("/api/jobs",{method:"POST",body:form({file:f,src:$("src").value,tgt:$("tgt").value,glossary:$("glossary").value,domain:$("domain").value,style:$("style").value})});
   jobs.set(j.id,j);remember();say("ust",`✓ ${j.name}: ${j.total} đoạn · ${j.units.length} ${j.type=="pdf"?"trang":"phần"}. Bấm “Dịch” ở bước 3.`,"ok");draw();open_(j.id)}
  catch(e){say("ust",`❌ ${f.name}: ${e.message}`,"er")}}}
 $("files").onchange=e=>{upload([...e.target.files]);e.target.value=""};
@@ -46,10 +63,12 @@ function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.appe
    btn("👁 Xem / sửa",()=>open_(j.id)));
   if(j.done){const fm={pdf:["pdf","md"],image:["png","pdf","md"],docx:["docx","md"],epub:["epub","azw3","mobi","md"]}[j.type].filter(x=>j.kindle||!["azw3","mobi"].includes(x));
    fm.forEach(x=>acts.append(btn("⬇ "+x.toUpperCase(),()=>download(j,x))))}
+  if(!run&&j.tgt=="vi"){const c=j.style=="catholic";acts.append(btn(c?"Đổi sang thông thường":"✝ Đổi sang Công giáo",()=>{if(j.done&&!confirm("Bản dịch hiện có (kể cả chỗ đã sửa tay) sẽ bị xoá để dịch lại theo phong cách mới. Tiếp tục?"))return;
+   act(()=>json(`/api/jobs/${j.id}/style`,{method:"POST",body:form({style:c?"general":"catholic"})}))}))}
   acts.append(btn("🗑",()=>confirm(`Xoá “${j.name}”?`)&&act(async()=>{await api(`/api/jobs/${j.id}`,{method:"DELETE"});jobs.delete(j.id);remember();if(cur==j.id){$("view").hidden=true;cur=null}draw()})));
   const units=el("div",{className:"units"},...j.units.map((u,i)=>el("span",{className:u.total&&u.done==u.total?"ok":"",title:u.label,textContent:(j.type=="pdf"?"Tr.":"P.")+(i+1)+` ${u.done}/${u.total}`})));
   box.append(el("div",{className:"job"},el("div",{className:"t",textContent:j.name}),
-   el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · ${STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
+   el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · `+(j.style=="catholic"&&j.tgt=="vi"?"✝ Công giáo · ":"")+`${STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
    el("div",{className:"bar"},el("i",{style:`width:${pct}%`})),units,...(j.error?[el("div",{className:"st er",textContent:j.error})]:[]),acts))}}
 async function download(j,fmt){say("ust","⏳ Đang đóng gói "+fmt.toUpperCase()+"…");
  try{const r=await api(`/api/jobs/${j.id}/download?fmt=${fmt}`);const m=(r.headers.get("Content-Disposition")||"").match(/UTF-8''(.+)$/);

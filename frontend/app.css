@@ -41,3 +41,4 @@ figure{margin:0}figcaption{font-size:12px;color:var(--mu);margin-bottom:4px}
 .src{font-size:13px;color:var(--mu);max-height:80px;overflow:auto;margin-bottom:8px}
 footer{text-align:center;color:var(--mu);font-size:12.5px;font-style:italic;margin-top:24px}
 @media(max-width:640px){.row{grid-template-columns:1fr}}
+#kbox{overflow-x:auto}#kbox table{width:100%;border-collapse:collapse;font-size:13px}#kbox td,#kbox th{padding:5px 8px;text-align:left;border-bottom:1px solid rgba(255,255,255,.1);vertical-align:top}

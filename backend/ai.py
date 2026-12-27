@@ -101,7 +101,9 @@ def test_keys(provider, model, key):
     out = []
     for i, k in enumerate(split_keys(key), 1):
         try: _try(provider, model, k, 'Return JSON {"ok":true}', True); err = ""; _COOL.pop(_cool_id(k, model), None)
-        except Exception as e: err = str(e).replace(k, "…")[:160]
+        except Exception as e:
+            err = str(e).replace(k, "…")[:160]
+            if isinstance(e, _KeyFail): _COOL[_cool_id(k, model)] = time.time() + e.cooldown
         out.append((i, k[-4:], err))
     return out
 

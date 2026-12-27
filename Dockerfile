@@ -1,6 +1,6 @@
 FROM python:3.12-slim
-# calibre: xuất AZW3/MOBI · libreoffice-writer: đọc .doc · tesseract: OCR
-RUN apt-get update && apt-get install -y --no-install-recommends calibre libreoffice-writer tesseract-ocr \
+# libreoffice-writer: đọc .doc · tesseract: OCR
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer tesseract-ocr \
     tesseract-ocr-eng tesseract-ocr-vie tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-ita tesseract-ocr-spa \
     tesseract-ocr-jpn tesseract-ocr-chi-sim tesseract-ocr-kor tesseract-ocr-rus && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

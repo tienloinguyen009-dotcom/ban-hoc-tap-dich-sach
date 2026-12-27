@@ -9,6 +9,7 @@
 
 <section class="p"><h2>1. Tải sách / tài liệu</h2>
 <div class="g"><div><label>Ngôn ngữ nguồn</label><select id="src"></select></div><div><label>Ngôn ngữ đích</label><select id="tgt"></select></div>
+<div><label>Phong cách dịch (khi đích là tiếng Việt)</label><select id="style"><option value="catholic">✝ Công giáo Việt Nam</option><option value="general">Thông thường</option></select></div>
 <div><label>Chuyên ngành / văn phong (không bắt buộc)</label><input id="domain" placeholder="VD: thần học, giọng trang trọng"></div></div>
 <details><summary>📖 Thuật ngữ (glossary) · <span id="gn">0</span> mục</summary>
 <textarea id="glossary" rows="4" placeholder="grace = ân sủng&#10;covenant = giao ước"></textarea>
@@ -21,7 +22,7 @@
 <div class="g"><div><label>Nhà cung cấp</label><select id="prov"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="demo">Chạy thử (không dịch thật)</option></select></div>
 <div><label>Model ID (sửa được)</label><input id="model" value="gemini-3.5-flash-lite"></div>
 <div class="full"><label>API Key, mỗi dòng một key (chỉ giữ trong tab này)</label><textarea id="key" class="keys" rows="2" autocomplete="off" spellcheck="false" placeholder="Key hết hạn mức thì tự chuyển sang key dòng kế tiếp."></textarea></div></div>
-<div class="r"><button class="b" id="test">🔌 Kiểm tra API</button></div><div class="st" id="ast"></div></section>
+<div class="r"><button class="b" id="test">🔌 Kiểm tra API</button><button class="b" id="kbtn">📊 Tình trạng key</button></div><div class="st" id="ast"></div><div id="kbox" hidden></div></section>
 
 <section class="p"><h2>3. Tiến độ dịch</h2><div id="jobs"><div class="st">Chưa có tài liệu nào.</div></div></section>
 

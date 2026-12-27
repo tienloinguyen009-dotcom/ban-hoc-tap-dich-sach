@@ -41,14 +41,14 @@ def summary(job):
     for s in job["segments"]:
         u = units[s["unit"]]; u["total"] += 1; u["done"] += bool(s.get("tr"))
     keys = ("id", "name", "ext", "type", "status", "error", "src", "tgt", "settings", "provider")
-    return {**{k: job[k] for k in keys}, "units": units, "total": len(job["segments"]), "done": sum(bool(s.get("tr")) for s in job["segments"]),
+    return {"style": job.get("style", "general"), **{k: job[k] for k in keys}, "units": units, "total": len(job["segments"]), "done": sum(bool(s.get("tr")) for s in job["segments"]),
             "kindle": bool(shutil.which("ebook-convert"))}
 
 @app.get("/healthz")
 def health(): return {"ok": True}
 
 @app.post("/api/jobs")
-def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form("vi"), glossary: str = Form(""), domain: str = Form("")):
+def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form("vi"), glossary: str = Form(""), domain: str = Form(""), style: str = Form("catholic")):
     name = Path(file.filename or "sach").name
     ext = Path(name).suffix.lower()
     if ext not in EXTS: raise HTTPException(400, f"Chưa hỗ trợ định dạng {ext or '(không rõ)'}")
@@ -75,7 +75,7 @@ def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form(
         shutil.rmtree(d, ignore_errors=True); raise HTTPException(400, str(e))
     except Exception as e:
         shutil.rmtree(d, ignore_errors=True); raise HTTPException(400, f"Không đọc được file: {str(e)[:200]}")
-    job = {"id": jid, "name": name, "ext": ext, "type": kind, "work": work.name, "src": src, "tgt": tgt, "domain": domain.strip()[:300],
+    job = {"id": jid, "name": name, "ext": ext, "type": kind, "work": work.name, "src": src, "tgt": tgt, "domain": domain.strip()[:300], "style": "catholic" if style == "catholic" else "general",
            "glossary": translator.parse_glossary(glossary), "memory": {}, "segments": segs, "units": units, "status": "ready", "error": "",
            "settings": dict(DEFAULTS), "provider": "", "model": ""}
     with LOCK: JOBS[jid] = job
@@ -107,6 +107,18 @@ def start(jid: str, provider: str = Form(...), model: str = Form(""), api_key: s
         t = threading.Thread(target=work, daemon=True); RUN[jid] = (t, stop); t.start()
     return summary(job)
 
+@app.post("/api/jobs/{jid}/style")
+def set_style(jid: str, style: str = Form(...)):
+    """Đổi phong cách cho tài liệu đã tải: xoá bản dịch máy để dịch lại theo phong cách mới."""
+    job = get(jid)
+    if jid in RUN and RUN[jid][0].is_alive(): raise HTTPException(409, "Hãy tạm dừng và đợi lượt hiện tại xong.")
+    style = "catholic" if style == "catholic" else "general"
+    if job.get("style", "general") != style:
+        job.update(style=style, status="ready", error="", memory={})
+        for s in job["segments"]: s.pop("tr", None)
+        save(job)
+    return summary(job)
+
 @app.post("/api/jobs/{jid}/pause")
 def pause(jid: str):
     job = get(jid)
@@ -119,6 +131,11 @@ def delete(jid: str):
     if jid in RUN and RUN[jid][0].is_alive(): raise HTTPException(409, "Hãy tạm dừng và đợi lượt hiện tại xong.")
     JOBS.pop(jid, None); RUN.pop(jid, None); shutil.rmtree(jdir(jid), ignore_errors=True)
     return {"ok": True}
+
+@app.post("/api/key-status")
+def key_status(model: str = Form(""), api_key: str = Form("")):
+    """Tình trạng từng key, không gọi AI nên không tốn hạn mức."""
+    return {"keys": ai.key_status(model, api_key)}
 
 @app.post("/api/test-ai")
 def test_ai(provider: str = Form(...), model: str = Form(...), api_key: str = Form(...)):

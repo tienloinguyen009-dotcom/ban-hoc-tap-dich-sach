@@ -8,10 +8,16 @@ Dịch PDF (kể cả scan), EPUB, AZW3, MOBI, DOC, DOCX và ảnh JPG/PNG/WEBP;
 pip install -r requirements.txt
 uvicorn app:app --app-dir backend --port 8000      # mở http://localhost:8000
 ```
-Cần thêm (tuỳ định dạng): **Tesseract** + gói ngôn ngữ (ảnh, PDF scan) · **LibreOffice** (.doc) · **Calibre** (xuất AZW3/MOBI, đọc Kindle tốt hơn).
-Docker có sẵn đủ: `docker build -t bht-dich . && docker run -p 8000:8000 -v bht-data:/data bht-dich`
+Cần thêm (tuỳ định dạng): **Tesseract** + gói ngôn ngữ (ảnh, PDF scan) · **LibreOffice** (.doc).
+
+**Calibre không bắt buộc** (bản Docker không cài): file AZW3/MOBI vẫn đọc được bằng thư viện `mobi`, kết quả xuất ra EPUB. Nếu máy có sẵn Calibre thì web tự hiện thêm nút AZW3/MOBI.
+Docker có sẵn Tesseract và LibreOffice: `docker build -t bht-dich . && docker run -p 8000:8000 -v bht-data:/data bht-dich`
 
 Chọn nhà cung cấp **Chạy thử** để kiểm tra bố cục mà không cần API key (không dịch thật).
+
+## Phong cách Công giáo Việt Nam
+Mặc định bật khi dịch sang tiếng Việt: xưng hô và tên riêng theo cách dùng Công giáo (Thiên Chúa, Đức Ki-tô, Chúa Thánh Thần, Mát-thêu, Phao-lô…), ký hiệu sách Kinh Thánh (Mt, Lc, Ga…) và bảng thuật ngữ trong `backend/catholic.py`.
+Glossary bạn nhập trên web được ưu tiên hơn bảng có sẵn. Câu trích Kinh Thánh do AI dịch, **không phải** bản dịch phụng vụ chính thức: hãy đối chiếu trước khi xuất bản.
 
 ## Đưa lên GitHub + Render
 1. Tạo repo mới trên GitHub, tải **toàn bộ nội dung bên trong** thư mục này lên (để `Dockerfile` và `render.yaml` nằm ở gốc repo).
