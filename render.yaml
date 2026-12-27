@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: ban-hoc-tap-dich-sach
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: MAX_MB
+        value: "80"

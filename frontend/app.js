@@ -1,0 +1,106 @@
+const $=i=>document.getElementById(i);
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const say=(id,t,c)=>{$(id).textContent=t;$(id).className="st "+(c||"")};
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const LANGS={vi:"Tiếng Việt",en:"Tiếng Anh",fr:"Tiếng Pháp",de:"Tiếng Đức",it:"Tiếng Ý",es:"Tiếng Tây Ban Nha",ja:"Tiếng Nhật",zh:"Tiếng Trung",ko:"Tiếng Hàn",ru:"Tiếng Nga"};
+const STATUS={ready:"Sẵn sàng",running:"⏳ Đang dịch",paused:"⏸ Tạm dừng",done:"✅ Xong",error:"⚠ Lỗi"};
+async function api(url,opt){const r=await fetch(url,opt);if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail=="string"?d.detail:"Lỗi "+r.status)}return r}
+const json=async(u,o)=>(await api(u,o)).json();
+const form=o=>{const f=new FormData();for(const k in o)f.append(k,o[k]);return f};
+const send=(m,u,b)=>json(u,{method:m,headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+
+for(const id of["src","tgt"])for(const k in LANGS)$(id).append(el("option",{value:k,textContent:LANGS[k]}));
+$("src").value="en";$("tgt").value="vi";
+function theme(t){document.documentElement.dataset.theme=t;store.set("bht_theme",t);document.querySelectorAll("#tg button").forEach(b=>b.classList.toggle("on",b.dataset.t==t))}
+document.querySelectorAll("#tg button").forEach(b=>b.onclick=()=>theme(b.dataset.t));theme(document.documentElement.dataset.theme);
+const countG=()=>$("gn").textContent=$("glossary").value.split("\n").filter(l=>/(=|→|\t|,|->)/.test(l)).length;
+$("glossary").value=store.get("bht_gloss")||"";countG();
+$("glossary").oninput=()=>{store.set("bht_gloss",$("glossary").value);countG()};
+$("gfile").onchange=async e=>{const f=e.target.files[0];if(f){$("glossary").value=($("glossary").value+"\n"+await f.text()).trim();$("glossary").oninput()}e.target.value=""};
+$("prov").onchange=()=>$("model").value={gemini:"gemini-3.5-flash-lite",openai:"gpt-5-mini",demo:""}[$("prov").value];
+const ai=()=>({provider:$("prov").value,model:$("model").value.trim(),api_key:$("key").value.trim()});
+$("test").onclick=async()=>{if($("prov").value=="demo")return say("ast","Chế độ chạy thử không cần key.","ok");say("ast","⏳ …");
+ try{say("ast","✅ "+(await json("/api/test-ai",{method:"POST",body:form(ai())})).message,"ok")}catch(e){say("ast","❌ "+e.message,"er")}};
+
+/* ---- tải file ---- */
+const jobs=new Map();
+const remember=()=>store.set("bht_jobs",JSON.stringify([...jobs.keys()]));
+async function upload(list){for(const f of list){say("ust",`⏳ Đang đọc ${f.name}… (PDF scan / ảnh cần OCR nên lâu hơn)`);
+ try{const j=await json("/api/jobs",{method:"POST",body:form({file:f,src:$("src").value,tgt:$("tgt").value,glossary:$("glossary").value,domain:$("domain").value})});
+  jobs.set(j.id,j);remember();say("ust",`✓ ${j.name}: ${j.total} đoạn · ${j.units.length} ${j.type=="pdf"?"trang":"phần"}. Bấm “Dịch” ở bước 3.`,"ok");draw();open_(j.id)}
+ catch(e){say("ust",`❌ ${f.name}: ${e.message}`,"er")}}}
+$("files").onchange=e=>{upload([...e.target.files]);e.target.value=""};
+const drop=$("drop");
+["dragenter","dragover"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add("over")}));
+["dragleave","drop"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove("over")}));
+drop.addEventListener("drop",e=>upload([...e.dataTransfer.files]));
+window.addEventListener("dragover",e=>e.preventDefault());window.addEventListener("drop",e=>e.preventDefault());
+
+/* ---- tiến độ ---- */
+async function act(f){try{const j=await f();if(j&&j.id){jobs.set(j.id,j);draw()}}catch(e){say("ust","❌ "+e.message,"er")}}
+function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.append(el("div",{className:"st",textContent:"Chưa có tài liệu nào."}));
+ for(const j of jobs.values()){const run=j.status=="running",pct=j.total?Math.round(j.done/j.total*100):0;
+  const btn=(t,fn,cls="")=>el("button",{className:"b "+cls,textContent:t,onclick:fn});
+  const acts=el("div",{className:"r"},j.status=="done"&&j.provider!="demo"?"":run?btn("⏸ Tạm dừng",()=>act(()=>json(`/api/jobs/${j.id}/pause`,{method:"POST"}))):
+     btn(j.done&&j.done<j.total?"▶ Tiếp tục":"▶ Dịch",()=>act(()=>json(`/api/jobs/${j.id}/start`,{method:"POST",body:form(ai())})),"pr"),
+   btn("👁 Xem / sửa",()=>open_(j.id)));
+  if(j.done){const fm={pdf:["pdf","md"],image:["png","pdf","md"],docx:["docx","md"],epub:["epub","azw3","mobi","md"]}[j.type].filter(x=>j.kindle||!["azw3","mobi"].includes(x));
+   fm.forEach(x=>acts.append(btn("⬇ "+x.toUpperCase(),()=>download(j,x))))}
+  acts.append(btn("🗑",()=>confirm(`Xoá “${j.name}”?`)&&act(async()=>{await api(`/api/jobs/${j.id}`,{method:"DELETE"});jobs.delete(j.id);remember();if(cur==j.id){$("view").hidden=true;cur=null}draw()})));
+  const units=el("div",{className:"units"},...j.units.map((u,i)=>el("span",{className:u.total&&u.done==u.total?"ok":"",title:u.label,textContent:(j.type=="pdf"?"Tr.":"P.")+(i+1)+` ${u.done}/${u.total}`})));
+  box.append(el("div",{className:"job"},el("div",{className:"t",textContent:j.name}),
+   el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · ${STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
+   el("div",{className:"bar"},el("i",{style:`width:${pct}%`})),units,...(j.error?[el("div",{className:"st er",textContent:j.error})]:[]),acts))}}
+async function download(j,fmt){say("ust","⏳ Đang đóng gói "+fmt.toUpperCase()+"…");
+ try{const r=await api(`/api/jobs/${j.id}/download?fmt=${fmt}`);const m=(r.headers.get("Content-Disposition")||"").match(/UTF-8''(.+)$/);
+  const u=URL.createObjectURL(await r.blob());el("a",{href:u,download:m?decodeURIComponent(m[1]):"ban-dich."+fmt}).click();setTimeout(()=>URL.revokeObjectURL(u),5000);say("ust","✅ Đã tải xuống.","ok")}
+ catch(e){say("ust","❌ "+e.message,"er")}}
+setInterval(async()=>{for(const j of[...jobs.values()]){if(j.status!="running")continue;
+ try{const n=await json("/api/jobs/"+j.id);jobs.set(j.id,n);draw();if(cur==j.id&&$("editor").hidden&&(n.status!="running"||n.units[unit].done!=j.units[unit].done))show()}catch(e){}}},1500);
+
+/* ---- xem trước ---- */
+let cur=null,unit=0,mode="side",seq=0,editing=null;
+const isPage=()=>["pdf","image"].includes(jobs.get(cur).type);
+function open_(id){cur=id;unit=0;const j=jobs.get(id);$("view").hidden=false;$("editor").hidden=true;$("vname").textContent=j.name;
+ $("unit").replaceChildren(...j.units.map((u,i)=>el("option",{value:i,textContent:isPage()?u.label:`${i+1}. ${u.label}`})));
+ for(const k of["font_scale","min_font","line_height","overflow"])$(k).value=j.settings[k];$("bilingual").checked=j.settings.bilingual;
+ $("pdfctl").hidden=!isPage();outputs();setMode(mode)}
+const outputs=()=>{$("o_font_scale").value=Math.round($("font_scale").value*100)+"%";$("o_line_height").value=$("line_height").value};
+for(const k of["font_scale","min_font","line_height","overflow","bilingual"]){$(k).oninput=outputs;$(k).onchange=async()=>{
+ const j=jobs.get(cur);try{j.settings=await send("POST",`/api/jobs/${cur}/settings`,{[k]:k=="bilingual"?$(k).checked:$(k).value});if(k!="bilingual")show()}catch(e){say("ust","❌ "+e.message,"er")}}}
+function setMode(m){mode=m;document.querySelectorAll("#modes button").forEach(b=>b.classList.toggle("on",b.dataset.m==m));$("opw").hidden=!(m=="overlay"&&isPage());show()}
+document.querySelectorAll("#modes button").forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+const go=n=>{unit=Math.max(0,Math.min(jobs.get(cur).units.length-1,n));$("editor").hidden=true;show()};
+$("prev").onclick=()=>go(unit-1);$("next").onclick=()=>go(unit+1);$("unit").onchange=()=>go(+$("unit").value);
+$("opacity").oninput=()=>document.querySelectorAll("img.over").forEach(i=>i.style.opacity=$("opacity").value);
+
+async function pageImg(id,n,tr,part=0){const r=await api(`/api/jobs/${id}/page/${n}?translated=${tr}&part=${part}&t=${Date.now()}`);
+ return{url:URL.createObjectURL(await r.blob()),info:JSON.parse(r.headers.get("X-Layout"))}}
+let urls=[];
+async function show(){if(!cur)return;const my=++seq,id=cur,n=unit;$("unit").value=n;$("pinfo").textContent="⏳";
+ try{const segs=await json(`/api/jobs/${id}/segments?unit=${n}`);
+  if(!isPage()){if(my!=seq)return;$("stage").replaceChildren(...segs.map(s=>el("div",{className:`row ${s.kind}${mode=="only"?" only":""}`,onclick:()=>edit(s)},
+     el("div",{className:"a",textContent:s.text}),el("div",{textContent:s.tr||"— chưa dịch —"}))));$("pinfo").textContent=`${segs.length} đoạn · bấm vào đoạn để sửa`;return}
+  const tr=await pageImg(id,n,true),made=[tr.url];let orig=null;if(mode!="only"){orig=await pageImg(id,n,false);made.push(orig.url)}
+  const extra=[];for(let p=1;p<tr.info.parts;p++){const x=await pageImg(id,n,true,p);made.push(x.url);extra.push(x.url)}
+  if(my!=seq)return made.forEach(URL.revokeObjectURL);urls.forEach(URL.revokeObjectURL);urls=made;
+  const sheet=(src,boxes,under)=>{const s=el("div",{className:"sheet"},el("img",{src:under||src,alt:""}));
+   if(under){s.append(el("img",{src,alt:"",className:"over",style:`opacity:${$("opacity").value}`}))}
+   for(const b of boxes){const seg=segs.find(x=>x.id==b.id),[x0,y0,x1,y1]=b.box,{w,h}=tr.info;
+    s.append(el("div",{className:"box "+b.flag,title:`${b.size} pt${b.flag?" · "+b.flag:""}`,onclick:()=>edit(seg,b.size),style:`left:${x0/w*100}%;top:${y0/h*100}%;width:${(x1-x0)/w*100}%;height:${(y1-y0)/h*100}%`}))}return s};
+  const fig=(cap,node)=>el("figure",{},el("figcaption",{textContent:cap}),node);
+  const figs=mode=="side"?[fig("Bản gốc",sheet(orig.url,[])),fig("Bản dịch",sheet(tr.url,tr.info.boxes))]:
+    mode=="overlay"?[fig("Chồng lớp: kéo thanh trượt để so với bản gốc",sheet(tr.url,tr.info.boxes,orig.url))]:[fig("Bản dịch",sheet(tr.url,tr.info.boxes))];
+  extra.forEach(u=>figs.push(fig("Trang tiếp (phần tràn)",sheet(u,[]))));
+  $("stage").replaceChildren(el("div",{className:"pages"+(mode=="side"?"":" one")},...figs));
+  const bad=tr.info.boxes.filter(b=>b.flag=="below_min").length;
+  $("pinfo").textContent=`${n+1}/${jobs.get(id).units.length} · bấm vào khối chữ để sửa`+(bad?` · ${bad} khối phải thu dưới cỡ tối thiểu (viền đỏ)`:"")}
+ catch(e){if(my==seq)$("pinfo").textContent="❌ "+e.message}}
+
+function edit(s,size){editing=s;$("editor").hidden=false;$("eid").textContent="#"+(s.id+1)+(size?` · đang dùng ${size} pt`:"");$("esrc").textContent=s.text;$("etr").value=s.tr;
+ $("esize").value=s.size_override||"";$("esize").parentElement.hidden=!isPage()}
+$("eclose").onclick=()=>$("editor").hidden=true;
+$("esave").onclick=async()=>{try{const body={tr:$("etr").value};if(isPage())body.size=$("esize").value;await send("PATCH",`/api/jobs/${cur}/segments/${editing.id}`,body);
+ $("editor").hidden=true;jobs.set(cur,await json("/api/jobs/"+cur));draw();show()}catch(e){say("ust","❌ "+e.message,"er")}};
+
+(async()=>{for(const id of JSON.parse(store.get("bht_jobs")||"[]")){try{jobs.set(id,await json("/api/jobs/"+id))}catch(e){}}remember();draw()})();
