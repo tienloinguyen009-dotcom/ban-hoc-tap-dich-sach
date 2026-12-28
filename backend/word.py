@@ -8,7 +8,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor, Inches
 from lxml import etree
-import epub, layout, pdf, tags
+import docx_fmt, epub, layout, pdf, tags
 
 BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 def clean(t): return BAD.sub("", tags.plain(t))
@@ -31,6 +31,7 @@ def _para(d, s, bi, level=0, bold=False, italic=False, center=False):
     p = d.add_heading(level=level) if level else d.add_paragraph()
     r = p.add_run(clean(s.get("tr") or s["text"]))
     r.bold = bold or None; r.italic = italic or None
+    docx_fmt.mark(p._p, s.get("hl"))
     if center: p.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
 def _picture(d, data):
@@ -55,6 +56,7 @@ def _table(d, cells, bi):
             text = clean(s.get("tr") or s["text"])
             if bi and s.get("tr"): text = clean(s["text"]) + "\n" + text
             cell = t.cell(i, col); cell.text = (cell.text + "\n" + text).strip()
+            for q in cell.paragraphs: docx_fmt.mark(q._p, s.get("hl"))
 
 def _untranslated(page, mine):
     """Chữ không cần dịch (ô chỉ có số, công thức…) vẫn phải có mặt trong file Word."""

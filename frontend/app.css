@@ -42,3 +42,4 @@ figure{margin:0}figcaption{font-size:12px;color:var(--mu);margin-bottom:4px}
 footer{text-align:center;color:var(--mu);font-size:12.5px;font-style:italic;margin-top:24px}
 @media(max-width:640px){.row{grid-template-columns:1fr}}
 #kbox{overflow-x:auto}#kbox table{width:100%;border-collapse:collapse;font-size:13px}#kbox td,#kbox th{padding:5px 8px;text-align:left;border-bottom:1px solid rgba(255,255,255,.1);vertical-align:top}
+mark{background:#ffe566;color:#1a1400;border-radius:3px;padding:0 1px}.b2{color:var(--tx)}#stage.focus .row .b2{color:#566079}#stage.focus .row .b2 mark{font-size:1.04em}#stage.focus .row .a{display:none}#stage.focus .row{grid-template-columns:1fr}

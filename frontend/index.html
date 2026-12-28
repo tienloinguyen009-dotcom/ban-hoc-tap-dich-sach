@@ -24,7 +24,8 @@
 <div class="full"><label>API Key, mỗi dòng một key (chỉ giữ trong tab này)</label><textarea id="key" class="keys" rows="2" autocomplete="off" spellcheck="false" placeholder="Key hết hạn mức thì tự chuyển sang key dòng kế tiếp."></textarea></div></div>
 <div class="r"><button class="b" id="test">🔌 Kiểm tra API</button><button class="b" id="kbtn">📊 Tình trạng key</button></div><div class="st" id="ast"></div><div id="kbox" hidden></div></section>
 
-<section class="p"><h2>3. Tiến độ dịch</h2><div id="jobs"><div class="st">Chưa có tài liệu nào.</div></div></section>
+<section class="p"><h2>3. Tiến độ dịch</h2>
+<div class="r" style="margin:0 0 12px"><label class="chk">🖍 Mức highlight <select id="hllevel"><option value="low">Ít (chỉ ý chốt)</option><option value="mid" selected>Vừa</option><option value="high">Nhiều</option></select></label></div><div id="jobs"><div class="st">Chưa có tài liệu nào.</div></div></section>
 
 <section class="p" id="view" hidden><h2>4. Xem trước &amp; chỉnh sửa · <span id="vname"></span></h2>
 <div class="g" id="pdfctl">
@@ -33,6 +34,8 @@
 <div><label>Line height: <output id="o_line_height"></output></label><input type="range" id="line_height" min="1.1" max="1.6" step="0.05"></div>
 <div><label>Overflow Mode</label><select id="overflow"><option value="shrink">shrink-to-fit (ưu tiên)</option><option value="expand">expand-box-reflow</option><option value="next_page">overflow-to-next-page</option></select></div></div>
 <div class="r"><label class="chk"><input type="checkbox" id="bilingual"> Bilingual Toggle (xuất song ngữ)</label>
+<label class="chk"><input type="checkbox" id="highlight"> 🖍 Hiện highlight (cả khi tải về)</label>
+<label class="chk" id="focusw"><input type="checkbox" id="focus"> 🎯 Chế độ tập trung</label>
 <span id="modes" class="tg"><button data-m="side">Song song</button><button data-m="overlay">Chồng lớp</button><button data-m="only">Chỉ bản dịch</button></span>
 <span id="opw" hidden><input type="range" id="opacity" min="0" max="1" step="0.05" value="1" title="Độ đậm lớp dịch"></span></div>
 <div class="r"><button class="b" id="prev">‹</button><select id="unit"></select><button class="b" id="next">›</button><span class="mu" id="pinfo"></span></div>

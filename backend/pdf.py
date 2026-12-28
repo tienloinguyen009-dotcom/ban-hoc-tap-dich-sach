@@ -3,7 +3,7 @@ import csv, io, os, re, subprocess, tempfile
 from statistics import median
 import pymupdf as fitz
 from PIL import Image, ImageOps, ImageStat
-import layout
+import highlight, layout
 
 OCR_LANG = {"en": "eng", "vi": "vie", "fr": "fra", "de": "deu", "it": "ita", "es": "spa", "ja": "jpn", "zh": "chi_sim", "ko": "kor", "ru": "rus"}
 IMG_DPI = 150
@@ -256,6 +256,25 @@ def plan_page(page, segs, st):
         out.append({"seg": s, "box": box, "font": fnt, "lh": lh, "fit": fit, "flag": flag, "rest": rest})
     return out
 
+def _mark(page, p):
+    """Tô vàng phía sau chữ những đoạn được highlight."""
+    s, fit, fnt = p["seg"], p["fit"], p["font"]
+    if not s.get("hl") or s["rotate"]: return
+    x0, y0, x1, _ = p["box"]; size = fit["size"]
+    text = " ".join(highlight.plain(s["tr"]).split())
+    found = highlight.spans(text, s["hl"]); cursor = 0
+    for i, line in enumerate(fit["lines"]):
+        at = text.find(line.rstrip(" …"), cursor)
+        if not line or at < 0: continue
+        cursor = at + len(line.rstrip(" …"))
+        left = x0 + (x1 - x0 - fnt.text_length(line, size)) / 2 if s["align"] == "center" else x0
+        top = y0 + i * size * p["lh"]
+        for a, b in found:
+            a, b = max(a - at, 0), min(b - at, len(line))
+            if a >= b: continue
+            r = fitz.Rect(left + fnt.text_length(line[:a], size), top, left + fnt.text_length(line[:b], size), top + size * layout.BOX_1LINE)
+            page.draw_rect(r, color=None, fill=(1, 0.9, 0.25), fill_opacity=0.55)
+
 def _draw(page, p):
     s, fit, fnt = p["seg"], p["fit"], p["font"]
     x0, y0, x1, y1 = p["box"]; size = fit["size"]
@@ -297,6 +316,7 @@ def render_page(doc, index, segs, st):
                 page.draw_rect(fitz.Rect(r) + (-1.5, -1.5, 1.5, 1.5), color=None, fill=p["seg"]["bg"])
             if p["fit"]["height"] > 0:
                 page.draw_rect(fitz.Rect(p["box"][0], p["box"][1], p["box"][2], min(p["box"][3], p["box"][1] + p["fit"]["height"])), color=None, fill=p["seg"]["bg"])
+    for p in plan: _mark(page, p)
     for p in plan: _draw(page, p)
     extra = _continuation(doc, index, [line for p in plan for line in ([""] + p["rest"] if p["rest"] else [])], st)
     report = [{"id": p["seg"]["id"], "box": [round(v, 1) for v in p["box"]], "size": round(p["fit"]["size"], 1), "flag": p["flag"]} for p in plan]

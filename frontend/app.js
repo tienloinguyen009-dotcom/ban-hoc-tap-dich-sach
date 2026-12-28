@@ -56,11 +56,12 @@ window.addEventListener("dragover",e=>e.preventDefault());window.addEventListene
 /* ---- tiến độ ---- */
 async function act(f){try{const j=await f();if(j&&j.id){jobs.set(j.id,j);draw()}}catch(e){say("ust","❌ "+e.message,"er")}}
 function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.append(el("div",{className:"st",textContent:"Chưa có tài liệu nào."}));
- for(const j of jobs.values()){const run=j.status=="running",pct=j.total?Math.round(j.done/j.total*100):0;
+ for(const j of jobs.values()){const run=j.status=="running",hling=run&&j.task=="highlight",pct=hling?Math.round(j.hl_done/(j.hl_total||1)*100):j.total?Math.round(j.done/j.total*100):0;
   const btn=(t,fn,cls="")=>el("button",{className:"b "+cls,textContent:t,onclick:fn});
   const acts=el("div",{className:"r"},j.status=="done"&&j.provider!="demo"?"":run?btn("⏸ Tạm dừng",()=>act(()=>json(`/api/jobs/${j.id}/pause`,{method:"POST"}))):
      btn(j.done&&j.done<j.total?"▶ Tiếp tục":"▶ Dịch",()=>act(()=>json(`/api/jobs/${j.id}/start`,{method:"POST",body:form(ai())})),"pr"),
    btn("👁 Xem / sửa",()=>open_(j.id)));
+  if(!run&&j.done)acts.append(btn("🖍 Highlight ý chính",()=>act(()=>json(`/api/jobs/${j.id}/highlight`,{method:"POST",body:form({...ai(),level:$("hllevel").value})}))));
   if(j.done){const fm={pdf:["pdf","docx","md"],image:["png","pdf","docx","md"],docx:["docx","md"],epub:["epub","docx","azw3","mobi","md"]}[j.type].filter(x=>j.kindle||!["azw3","mobi"].includes(x));
    fm.forEach(x=>acts.append(btn("⬇ "+(x=="docx"?"Word":x.toUpperCase()),()=>download(j,x))))}
   if(!run&&j.tgt=="vi"){const c=j.style=="catholic";acts.append(btn(c?"Đổi sang thông thường":"✝ Đổi sang Công giáo",()=>{if(j.done&&!confirm("Bản dịch hiện có (kể cả chỗ đã sửa tay) sẽ bị xoá để dịch lại theo phong cách mới. Tiếp tục?"))return;
@@ -68,27 +69,31 @@ function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.appe
   acts.append(btn("🗑",()=>confirm(`Xoá “${j.name}”?`)&&act(async()=>{await api(`/api/jobs/${j.id}`,{method:"DELETE"});jobs.delete(j.id);remember();if(cur==j.id){$("view").hidden=true;cur=null}draw()})));
   const units=el("div",{className:"units"},...j.units.map((u,i)=>el("span",{className:u.total&&u.done==u.total?"ok":"",title:u.label,textContent:(j.type=="pdf"?"Tr.":"P.")+(i+1)+` ${u.done}/${u.total}`})));
   box.append(el("div",{className:"job"},el("div",{className:"t",textContent:j.name}),
-   el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · `+(j.style=="catholic"&&j.tgt=="vi"?"✝ Công giáo · ":"")+`${STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
+   el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · `+(j.style=="catholic"&&j.tgt=="vi"?"✝ Công giáo · ":"")+`${hling?`🖍 Đang highlight ${j.hl_done}/${j.hl_total}`:STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.hl_count?` · 🖍 ${j.hl_count} ý`:"")+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
    el("div",{className:"bar"},el("i",{style:`width:${pct}%`})),units,...(j.error?[el("div",{className:"st er",textContent:j.error})]:[]),acts))}}
 async function download(j,fmt){say("ust","⏳ Đang đóng gói "+fmt.toUpperCase()+"…");
  try{const r=await api(`/api/jobs/${j.id}/download?fmt=${fmt}`);const m=(r.headers.get("Content-Disposition")||"").match(/UTF-8''(.+)$/);
   const u=URL.createObjectURL(await r.blob());el("a",{href:u,download:m?decodeURIComponent(m[1]):"ban-dich."+fmt}).click();setTimeout(()=>URL.revokeObjectURL(u),5000);say("ust","✅ Đã tải xuống.","ok")}
  catch(e){say("ust","❌ "+e.message,"er")}}
 setInterval(async()=>{for(const j of[...jobs.values()]){if(j.status!="running")continue;
- try{const n=await json("/api/jobs/"+j.id);jobs.set(j.id,n);draw();if(cur==j.id&&$("editor").hidden&&(n.status!="running"||n.units[unit].done!=j.units[unit].done))show()}catch(e){}}},1500);
+ try{const n=await json("/api/jobs/"+j.id);jobs.set(j.id,n);if(n.task=="highlight"&&n.status!="running"){n.settings.highlight=true;if(cur==j.id)$("highlight").checked=true}draw();if(cur==j.id&&$("editor").hidden&&(n.status!="running"||n.units[unit].done!=j.units[unit].done||n.hl_done!=j.hl_done))show()}catch(e){}}},1500);
 
 /* ---- xem trước ---- */
 let cur=null,unit=0,mode="side",seq=0,editing=null;
 const isPage=()=>["pdf","image"].includes(jobs.get(cur).type);
 function open_(id){cur=id;unit=0;const j=jobs.get(id);$("view").hidden=false;$("editor").hidden=true;$("vname").textContent=j.name;
  $("unit").replaceChildren(...j.units.map((u,i)=>el("option",{value:i,textContent:isPage()?u.label:`${i+1}. ${u.label}`})));
- for(const k of["font_scale","min_font","line_height","overflow"])$(k).value=j.settings[k];$("bilingual").checked=j.settings.bilingual;
- $("pdfctl").hidden=!isPage();outputs();setMode(mode)}
+ for(const k of["font_scale","min_font","line_height","overflow"])$(k).value=j.settings[k];$("bilingual").checked=j.settings.bilingual;$("highlight").checked=j.settings.highlight!==false;
+ $("pdfctl").hidden=!isPage();$("focusw").hidden=isPage();outputs();setMode(mode)}
 const outputs=()=>{$("o_font_scale").value=Math.round($("font_scale").value*100)+"%";$("o_line_height").value=$("line_height").value};
-for(const k of["font_scale","min_font","line_height","overflow","bilingual"]){$(k).oninput=outputs;$(k).onchange=async()=>{
- const j=jobs.get(cur);try{j.settings=await send("POST",`/api/jobs/${cur}/settings`,{[k]:k=="bilingual"?$(k).checked:$(k).value});if(k!="bilingual")show()}catch(e){say("ust","❌ "+e.message,"er")}}}
+for(const k of["font_scale","min_font","line_height","overflow","bilingual","highlight"]){$(k).oninput=outputs;$(k).onchange=async()=>{
+ const j=jobs.get(cur);try{j.settings=await send("POST",`/api/jobs/${cur}/settings`,{[k]:$(k).type=="checkbox"?$(k).checked:$(k).value});if(k!="bilingual")show()}catch(e){say("ust","❌ "+e.message,"er")}}}
 function setMode(m){mode=m;document.querySelectorAll("#modes button").forEach(b=>b.classList.toggle("on",b.dataset.m==m));$("opw").hidden=!(m=="overlay"&&isPage());show()}
 document.querySelectorAll("#modes button").forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+function marked(s){const box=el("div",{className:"b2"});const text=(s.tr||"— chưa dịch —");if(!$("highlight").checked||!s.hl.length){box.textContent=text;return box}
+ const plain=text.replace(/<\/?[gx]\d+\s*\/?>/g,"").normalize("NFC");let at=0;
+ for(const q of s.hl){const i=plain.indexOf(q,at);if(i<0)continue;box.append(plain.slice(at,i),el("mark",{textContent:q}));at=i+q.length}box.append(plain.slice(at));return box}
+$("focus").onchange=()=>$("stage").classList.toggle("focus",$("focus").checked);
 const go=n=>{unit=Math.max(0,Math.min(jobs.get(cur).units.length-1,n));$("editor").hidden=true;show()};
 $("prev").onclick=()=>go(unit-1);$("next").onclick=()=>go(unit+1);$("unit").onchange=()=>go(+$("unit").value);
 $("opacity").oninput=()=>document.querySelectorAll("img.over").forEach(i=>i.style.opacity=$("opacity").value);
@@ -99,7 +104,7 @@ let urls=[];
 async function show(){if(!cur)return;const my=++seq,id=cur,n=unit;$("unit").value=n;$("pinfo").textContent="⏳";
  try{const segs=await json(`/api/jobs/${id}/segments?unit=${n}`);
   if(!isPage()){if(my!=seq)return;$("stage").replaceChildren(...segs.map(s=>el("div",{className:`row ${s.kind}${mode=="only"?" only":""}`,onclick:()=>edit(s)},
-     el("div",{className:"a",textContent:s.text}),el("div",{textContent:s.tr||"— chưa dịch —"}))));$("pinfo").textContent=`${segs.length} đoạn · bấm vào đoạn để sửa`;return}
+     el("div",{className:"a",textContent:s.text}),marked(s))));$("pinfo").textContent=`${segs.length} đoạn · bấm vào đoạn để sửa`;return}
   const tr=await pageImg(id,n,true),made=[tr.url];let orig=null;if(mode!="only"){orig=await pageImg(id,n,false);made.push(orig.url)}
   const extra=[];for(let p=1;p<tr.info.parts;p++){const x=await pageImg(id,n,true,p);made.push(x.url);extra.push(x.url)}
   if(my!=seq)return made.forEach(URL.revokeObjectURL);urls.forEach(URL.revokeObjectURL);urls=made;

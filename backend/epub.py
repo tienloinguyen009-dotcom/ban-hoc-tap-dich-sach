@@ -3,7 +3,7 @@ import copy, html, posixpath, re, shutil, subprocess, tempfile, uuid, zipfile
 from pathlib import Path
 from urllib.parse import unquote
 from lxml import etree
-import tags
+import highlight, tags
 
 BLOCK = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "td", "th", "caption", "figcaption", "dt", "dd", "div", "aside", "section",
          "article", "body", "ul", "ol", "table", "tr", "tbody", "thead", "tfoot", "figure", "nav", "header", "footer", "dl", "hr", "pre"}
@@ -103,6 +103,31 @@ def apply(el, tr):
     fill(el, tree)
     return old
 
+def mark(el, quotes):
+    """Bọc <mark> quanh các đoạn trích, kể cả khi đoạn trích vắt qua thẻ in đậm / liên kết."""
+    if not quotes: return
+    nodes = []          # (phần tử, "text" | "tail") theo thứ tự đọc
+    def walk(e):
+        if e.text and not _atomic(e): nodes.append((e, "text"))
+        for c in e:
+            if not _atomic(c): walk(c)
+            if c.tail: nodes.append((c, "tail"))
+    walk(el)
+    found = highlight.spans("".join(getattr(e, a) for e, a in nodes), quotes); at = 0
+    ns = etree.QName(el).namespace; tag = f"{{{ns}}}mark" if ns else "mark"
+    for e, attr in nodes:
+        text = getattr(e, attr); start, at = at, at + len(text)
+        local = [(max(a, start) - start, min(b, at) - start) for a, b in found if a < at and b > start]
+        if not local: continue
+        marks, pos = [], local[0][0]
+        for k, (a, b) in enumerate(local):
+            m = etree.Element(tag); m.text = text[a:b]
+            m.tail = text[b:local[k + 1][0] if k + 1 < len(local) else len(text)]
+            marks.append(m)
+        setattr(e, attr, text[:pos])
+        parent, index = (e, 0) if attr == "text" else (e.getparent(), e.getparent().index(e) + 1)
+        for k, m in enumerate(marks): parent.insert(index + k, m)
+
 def _units_files(z):
     path, docs, ncx = _opf(z)
     return path, [d for d in docs if d in z.namelist()], [n for n in ncx if n in z.namelist()]
@@ -153,7 +178,7 @@ def build(src, segs, bilingual, lang, out):
                 root = etree.fromstring(data, XML); blocks = _blocks(root)
                 for s in by[name]:
                     if not s.get("tr"): continue
-                    b = blocks[s["index"]]; old = apply(b, s["tr"])
+                    b = blocks[s["index"]]; old = apply(b, s["tr"]); mark(b, s.get("hl"))
                     if bilingual and not any(_local(a) == "nav" for a in b.iterancestors()):
                         # bản gốc đứng trước, ngay trong cùng khối (không làm hỏng bảng/danh sách)
                         ns = etree.QName(b).namespace; q = lambda n: f"{{{ns}}}{n}" if ns else n

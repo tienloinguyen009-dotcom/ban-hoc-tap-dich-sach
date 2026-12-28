@@ -62,6 +62,12 @@ def main():
             if j["status"] != "running": break
             time.sleep(0.05)
         assert j["status"] == "done", (name, j)
+        r = c.post(f"/api/jobs/{jid}/highlight", data={"provider": "demo", "level": "mid"}); assert r.status_code == 200, r.text
+        for _ in range(200):
+            j = c.get(f"/api/jobs/{jid}").json()
+            if j["status"] != "running": break
+            time.sleep(0.05)
+        assert j["status"] == "done" and j["hl_count"] > 0, (name, j["status"], j["error"], j["hl_count"])
         fmts = {"pdf": ["pdf", "docx", "md"], "image": ["png", "pdf", "docx"], "docx": ["docx"], "epub": ["epub", "docx"]}[j["type"]]
         for bi in (False, True):
             c.post(f"/api/jobs/{jid}/settings", json={"bilingual": bi})
@@ -71,6 +77,8 @@ def main():
                 if f == "docx":
                     w = Document(io.BytesIO(d.content))
                     assert any(x.text for x in w.paragraphs) or w.tables, (name, "Word rỗng")
+                    if not bi: assert b"w:highlight" in zipfile.ZipFile(io.BytesIO(d.content)).read("word/document.xml"), (name, "thiếu highlight")
+                if f == "epub" and not bi: assert b"<mark>" in zipfile.ZipFile(io.BytesIO(d.content)).read("a.xhtml")
         if j["type"] in ("pdf", "image"):
             for mode in ("shrink", "expand", "next_page"):
                 c.post(f"/api/jobs/{jid}/settings", json={"overflow": mode, "min_font": 9, "font_scale": 1.2})

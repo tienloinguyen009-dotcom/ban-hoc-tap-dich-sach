@@ -85,16 +85,19 @@ def _ask(job, keys, prompt, batch):
 WAITS = (30, 60, 120, 300)
 TEMPORARY = re.compile(r"429|50[0234]|đang bận|quá tải|overload|UNAVAILABLE|mạng|timed? ?out", re.I)
 
-def _ask_patient(job, keys, prompt, batch, stop):
+def patient(call, job, stop):
     """Mọi key tạm thời bận (429 theo phút, máy chủ quá tải) → đợi rồi tự chạy tiếp. Hết hạn mức ngày / key sai → báo lỗi ngay."""
     for n in range(len(WAITS) + 1):
-        try: return _ask(job, keys, prompt, batch)
+        try: return call()
         except RuntimeError as e:
             msg = str(e)
             if n == len(WAITS) or "hạn mức ngày" in msg or not TEMPORARY.search(msg): raise
             job["error"] = f"AI đang bận, tự chạy tiếp sau {WAITS[n]} giây…"
-            if stop.wait(WAITS[n]): job["error"] = ""; return None, None
+            if stop.wait(WAITS[n]): job["error"] = ""; return None
             job["error"] = ""
+
+def _ask_patient(job, keys, prompt, batch, stop):
+    return patient(lambda: _ask(job, keys, prompt, batch), job, stop) or (None, None)
 
 def run(job, keys, cache, save, stop):
     """Dịch mọi đoạn chưa có bản dịch. Lưu sau mỗi lô nên dừng/khởi động lại vẫn tiếp tục đúng chỗ."""
@@ -121,7 +124,7 @@ def run(job, keys, cache, save, stop):
                 continue
             for s in left:
                 if s["id"] in got:
-                    s["tr"] = got[s["id"]]; cache.put(cache_key(job, s["text"]), s["tr"])
+                    s["tr"] = got[s["id"]]; s.pop("hl", None); cache.put(cache_key(job, s["text"]), s["tr"])
             for k, v in terms.items(): job["memory"].setdefault(k, v)
             left = [s for s in left if not s.get("tr")]
             if not left: break

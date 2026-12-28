@@ -3,9 +3,11 @@ import copy, subprocess, tempfile, shutil
 from pathlib import Path
 from lxml import etree
 from docx import Document
+from docx.enum.text import WD_COLOR_INDEX
+from docx.text.run import Run
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
-import tags
+import highlight, tags
 
 W_R, W_T, W_P, W_RPR, LINK, INS = qn("w:r"), qn("w:t"), qn("w:p"), qn("w:rPr"), qn("w:hyperlink"), qn("w:ins")
 
@@ -112,6 +114,25 @@ def _rebuild(p, tr):
             p.insert(at, h); at += 1; group = (wrap, h)
         group[1].append(el)
 
+def mark(p, quotes):
+    """Tô vàng các đoạn trích trong một đoạn Word, tách run đúng chỗ, giữ định dạng sẵn có."""
+    if not quotes: return
+    runs = [(r, "".join(t.text or "" for t in r.findall(W_T))) for r in p.iter(W_R) if r.find(W_T) is not None]
+    found = highlight.spans("".join(t for _, t in runs), quotes); at = 0
+    for r, text in runs:
+        start, at = at, at + len(text)
+        cuts = sorted({0, len(text), *(x - start for span in found for x in span if start < x < at)})
+        if not any(a < at and b > start for a, b in found): continue
+        if any(c.tag not in (W_RPR, W_T) for c in r):      # run có cả ảnh/chú thích: tô cả run, không tách
+            Run(r, None).font.highlight_color = WD_COLOR_INDEX.YELLOW; continue
+        for a, b in zip(cuts, cuts[1:]):
+            piece = copy.deepcopy(r)
+            for t in piece.findall(W_T): piece.remove(t)
+            piece.append(_t(text[a:b]))
+            if any(x <= start + a and start + b <= y for x, y in found): Run(piece, None).font.highlight_color = WD_COLOR_INDEX.YELLOW
+            r.addprevious(piece)
+        r.getparent().remove(r)
+
 def _paragraphs(root):
     return list(root.iter(W_P))
 
@@ -141,8 +162,8 @@ def build(path, segs, bilingual, out):
             if sect is not None: sect.getparent().remove(sect)
             for el in list(q.iter(qn("w:footnoteReference"), qn("w:endnoteReference"), qn("w:drawing"), qn("w:bookmarkStart"), qn("w:bookmarkEnd"))):
                 el.getparent().remove(el)
-            p.addnext(q); _rebuild(q, s["tr"])
-        else: _rebuild(p, s["tr"])
+            p.addnext(q); _rebuild(q, s["tr"]); mark(q, s.get("hl"))
+        else: _rebuild(p, s["tr"]); mark(p, s.get("hl"))
     for part, root, _ in parts:
         if part is not None: part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
     doc.save(out)

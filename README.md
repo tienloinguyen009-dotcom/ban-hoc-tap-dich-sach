@@ -19,6 +19,9 @@ Chọn nhà cung cấp **Chạy thử** để kiểm tra bố cục mà không c
 Mặc định bật khi dịch sang tiếng Việt: xưng hô theo cách dùng Công giáo (Thiên Chúa, Đức Ki-tô, Chúa Thánh Thần); tên riêng **trong Kinh Thánh** phiên âm (Mát-thêu, Phao-lô…), tên riêng **ngoài Kinh Thánh** giữ tiếng Anh (Augustine, John Paul II…), ký hiệu sách Kinh Thánh (Mt, Lc, Ga…) và bảng thuật ngữ trong `backend/catholic.py`.
 Glossary bạn nhập trên web được ưu tiên hơn bảng có sẵn. Câu trích Kinh Thánh do AI dịch, **không phải** bản dịch phụng vụ chính thức: hãy đối chiếu trước khi xuất bản.
 
+## 🖍 AI highlight ý chính
+Dịch xong, chọn **Mức highlight** (Ít / Vừa / Nhiều) rồi bấm **Highlight ý chính**. AI chỉ chọn câu có sẵn trong bản dịch, không sửa chữ. Highlight có trên trang xem trước và trong file PDF, ảnh, Word, DOCX, EPUB, Markdown; bỏ chọn **Hiện highlight** để tắt. **Chế độ tập trung** (DOCX, EPUB) làm mờ phần còn lại. Bước này gọi AI thêm nên tốn thêm hạn mức.
+
 ## Xuất Word
 Mọi loại tài liệu đều có nút **⬇ Word**. DOCX gốc giữ nguyên định dạng. PDF, ảnh, EPUB được dựng thành Word dạng chữ chảy (tiêu đề, bảng, ảnh, ngắt trang), dễ sửa nhưng không giống hệt bố cục gốc.
 

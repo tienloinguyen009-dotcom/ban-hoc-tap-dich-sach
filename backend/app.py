@@ -5,7 +5,7 @@ from urllib.parse import quote
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-import ai, docx_fmt, epub, pdf, tags, translator, word
+import ai, docx_fmt, epub, highlight, pdf, tags, translator, word
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("DATA_DIR", ROOT / "data")); (DATA / "jobs").mkdir(parents=True, exist_ok=True)
@@ -15,7 +15,7 @@ EXTS = IMG | {".pdf", ".epub", ".mobi", ".azw3", ".azw", ".doc", ".docx"}
 CACHE = translator.Cache(DATA / "cache.sqlite")
 JOBS, RUN = {}, {}          # job đang mở · luồng dịch đang chạy
 LOCK = threading.RLock()
-DEFAULTS = {"font_scale": 1.0, "min_font": 6.0, "line_height": 1.2, "overflow": "shrink", "bilingual": False}
+DEFAULTS = {"font_scale": 1.0, "min_font": 6.0, "line_height": 1.2, "overflow": "shrink", "bilingual": False, "highlight": True}
 app = FastAPI(title="Ban Học Tập · Dịch sách")
 
 def jdir(jid): return DATA / "jobs" / jid
@@ -42,7 +42,9 @@ def summary(job):
         u = units[s["unit"]]; u["total"] += 1; u["done"] += bool(s.get("tr"))
     keys = ("id", "name", "ext", "type", "status", "error", "src", "tgt", "settings", "provider")
     return {"style": job.get("style", "general"), **{k: job[k] for k in keys}, "units": units, "total": len(job["segments"]), "done": sum(bool(s.get("tr")) for s in job["segments"]),
-            "kindle": bool(shutil.which("ebook-convert"))}
+            "kindle": bool(shutil.which("ebook-convert")), "task": job.get("task", "translate"),
+            "hl_total": sum(highlight.wanted(s) for s in job["segments"]), "hl_done": sum(highlight.wanted(s) and "hl" in s for s in job["segments"]),
+            "hl_count": sum(len(s.get("hl") or []) for s in job["segments"])}
 
 @app.get("/healthz")
 def health(): return {"ok": True}
@@ -94,11 +96,35 @@ def start(jid: str, provider: str = Form(...), model: str = Form(""), api_key: s
     with LOCK:
         if jid in RUN and RUN[jid][0].is_alive(): return summary(job)
         if job["provider"] == "demo" and provider != "demo":
-            for s in job["segments"]: s.pop("tr", None)       # bỏ kết quả chạy thử trước khi dịch thật
-        job.update(provider=provider, model=model, status="running", error="", missing=0)
+            for s in job["segments"]: s.pop("tr", None); s.pop("hl", None)       # bỏ kết quả chạy thử trước khi dịch thật
+        job.update(provider=provider, model=model, status="running", error="", missing=0, task="translate")
         stop = threading.Event()
         def work():
             try: translator.run(job, api_key, CACHE, lambda: save(job), stop)
+            except Exception as e:
+                msg = str(e)
+                for k in ai.split_keys(api_key): msg = msg.replace(k, "…")
+                job.update(status="error", error=msg[:400])
+            save(job)
+        t = threading.Thread(target=work, daemon=True); RUN[jid] = (t, stop); t.start()
+    return summary(job)
+
+@app.post("/api/jobs/{jid}/highlight")
+def start_highlight(jid: str, provider: str = Form(...), model: str = Form(""), api_key: str = Form(""), level: str = Form("mid")):
+    job = get(jid)
+    if provider not in ("gemini", "openai", "demo"): raise HTTPException(400, "Nhà cung cấp không hợp lệ")
+    if provider != "demo" and not api_key.strip(): raise HTTPException(400, "Thiếu API key")
+    if not re.fullmatch(r"[\w.\-]{0,80}", model) or level not in highlight.LEVELS: raise HTTPException(400, "Tham số không hợp lệ")
+    if not any(highlight.wanted(s) for s in job["segments"]): raise HTTPException(400, "Hãy dịch trước rồi mới highlight.")
+    with LOCK:
+        if jid in RUN and RUN[jid][0].is_alive(): raise HTTPException(409, "Tài liệu đang chạy, hãy đợi hoặc tạm dừng.")
+        if job.get("hl_level") != level or all("hl" in s for s in job["segments"] if highlight.wanted(s)):
+            for s in job["segments"]: s.pop("hl", None)          # đổi mức, hoặc bấm lại khi đã xong → làm mới
+        job.update(status="running", error="", task="highlight", hl_level=level)
+        job["settings"]["highlight"] = True
+        stop = threading.Event()
+        def work():
+            try: highlight.run(job, api_key, level, lambda: save(job), stop, provider, model)
             except Exception as e:
                 msg = str(e)
                 for k in ai.split_keys(api_key): msg = msg.replace(k, "…")
@@ -115,7 +141,7 @@ def set_style(jid: str, style: str = Form(...)):
     style = "catholic" if style == "catholic" else "general"
     if job.get("style", "general") != style:
         job.update(style=style, status="ready", error="", memory={})
-        for s in job["segments"]: s.pop("tr", None)
+        for s in job["segments"]: s.pop("tr", None); s.pop("hl", None)
         save(job)
     return summary(job)
 
@@ -154,12 +180,13 @@ def settings(jid: str, body: dict = Body(...)):
             if k in body: st[k] = max(lo, min(hi, float(body[k])))
     except (TypeError, ValueError): raise HTTPException(400, "Giá trị không hợp lệ")
     if body.get("overflow") in ("shrink", "expand", "next_page"): st["overflow"] = body["overflow"]
-    if "bilingual" in body: st["bilingual"] = bool(body["bilingual"])
+    for k in ("bilingual", "highlight"):
+        if k in body: st[k] = bool(body[k])
     save(job); return st
 
 @app.get("/api/jobs/{jid}/segments")
 def segments(jid: str, unit: int = 0):
-    return [{"id": s["id"], "text": s["text"], "tr": s.get("tr", ""), "kind": s["kind"], "size": s.get("size"), "size_override": s.get("size_override")}
+    return [{"id": s["id"], "text": s["text"], "tr": s.get("tr", ""), "kind": s["kind"], "size": s.get("size"), "size_override": s.get("size_override"), "hl": s.get("hl") or []}
             for s in get(jid)["segments"] if s["unit"] == unit]
 
 @app.patch("/api/jobs/{jid}/segments/{sid}")
@@ -168,6 +195,7 @@ def edit(jid: str, sid: int, body: dict = Body(...)):
     if not 0 <= sid < len(job["segments"]): raise HTTPException(404, "Không có đoạn này")
     s = job["segments"][sid]
     if "tr" in body:
+        if str(body["tr"])[:20000] != s.get("tr", ""): s.pop("hl", None)
         s["tr"] = str(body["tr"])[:20000]
         if s["tr"]: CACHE.put(translator.cache_key(job, s["text"]), s["tr"])
     if "size" in body:
@@ -181,7 +209,9 @@ def edit(jid: str, sid: int, body: dict = Body(...)):
 def page(jid: str, n: int, translated: bool = True, part: int = 0):
     job = get(jid)
     if job["type"] not in ("pdf", "image") or not 0 <= n < len(job["units"]): raise HTTPException(404, "Không có trang")
-    pngs, report = pdf.preview(jdir(jid) / job["work"], n, [s for s in job["segments"] if s["unit"] == n], job["settings"], translated)
+    segs = [s for s in job["segments"] if s["unit"] == n]
+    if not job["settings"].get("highlight", True): segs = [{k: v for k, v in s.items() if k != "hl"} for s in segs]
+    pngs, report = pdf.preview(jdir(jid) / job["work"], n, segs, job["settings"], translated)
     info = {"parts": len(pngs), "boxes": report, "w": job["units"][n]["w"], "h": job["units"][n]["h"]}
     return Response(pngs[min(part, len(pngs) - 1)], media_type="image/png",
                     headers={"X-Layout": json.dumps(info, separators=(",", ":")), "Cache-Control": "no-store"})
@@ -189,6 +219,7 @@ def page(jid: str, n: int, translated: bool = True, part: int = 0):
 @app.get("/api/jobs/{jid}/download")
 def download(jid: str, fmt: str = ""):
     job = get(jid); d = jdir(jid); src = d / job["work"]; st = job["settings"]; segs = job["segments"]
+    if not st.get("highlight", True): segs = [{k: v for k, v in s.items() if k != "hl"} for s in segs]
     if not any(s.get("tr") for s in segs): raise HTTPException(400, "Chưa có bản dịch.")
     native = {"pdf": "pdf", "image": "png", "docx": "docx", "epub": "epub"}[job["type"]]
     fmt = fmt or native
@@ -201,7 +232,9 @@ def download(jid: str, fmt: str = ""):
             for s in segs:
                 if s["unit"] != last: last = s["unit"]; lines.append(f"\n## {job['units'][last]['label']}")
                 if st["bilingual"]: lines.append("> " + tags.plain(s["text"]))
-                lines.append(tags.plain(s.get("tr") or s["text"]) + "\n")
+                text = highlight.plain(s.get("tr") or s["text"])
+                for x, y in reversed(highlight.spans(text, s.get("hl"))): text = text[:x] + "<mark>" + text[x:y] + "</mark>" + text[y:]
+                lines.append(text + "\n")
             out.write_text("\n".join(lines), encoding="utf8")
         elif fmt == "docx" and job["type"] in ("pdf", "image"): word.from_pages(src, segs, st["bilingual"], out)
         elif fmt == "docx" and job["type"] == "epub": word.from_epub(src, segs, st["bilingual"], out)
