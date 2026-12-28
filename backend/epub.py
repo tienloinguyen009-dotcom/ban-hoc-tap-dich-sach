@@ -132,14 +132,19 @@ def _units_files(z):
     path, docs, ncx = _opf(z)
     return path, [d for d in docs if d in z.namelist()], [n for n in ncx if n in z.namelist()]
 
+def _locked(z, needed):
+    """Chỉ coi là khoá DRM khi chính file chữ bị mã hoá. encryption.xml thường chỉ làm rối font (IDPF / Adobe) — vẫn đọc được."""
+    if "META-INF/encryption.xml" not in z.namelist(): return False
+    root = etree.fromstring(z.read("META-INF/encryption.xml"), XML)
+    locked = {posixpath.normpath(unquote(r.get("URI", "")).lstrip("/")) for r in root.iter("{*}CipherReference")}
+    return any(f in locked for f in needed)
+
 def extract(src):
     segs, units = [], []
     with zipfile.ZipFile(src) as z:
         if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED: raise ValueError("EPUB giải nén quá lớn.")
-        if "META-INF/encryption.xml" in z.namelist() and b"EncryptedData" in z.read("META-INF/encryption.xml") \
-           and b"idpf.org/2008/embedding" not in z.read("META-INF/encryption.xml"):
-            raise ValueError("Sách có khoá DRM — không xử lý được.")
         _, docs, ncx = _units_files(z)
+        if _locked(z, docs + ncx): raise ValueError("Sách có khoá DRM (phần chữ bị mã hoá) — không xử lý được.")
         for f in docs:
             root = etree.fromstring(z.read(f), XML); blocks = _blocks(root)
             if not blocks: continue
