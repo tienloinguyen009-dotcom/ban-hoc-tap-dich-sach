@@ -16,8 +16,11 @@ Docker có sẵn Tesseract và LibreOffice: `docker build -t bht-dich . && docke
 Chọn nhà cung cấp **Chạy thử** để kiểm tra bố cục mà không cần API key (không dịch thật).
 
 ## Phong cách Công giáo Việt Nam
-Mặc định bật khi dịch sang tiếng Việt: xưng hô và tên riêng theo cách dùng Công giáo (Thiên Chúa, Đức Ki-tô, Chúa Thánh Thần, Mát-thêu, Phao-lô…), ký hiệu sách Kinh Thánh (Mt, Lc, Ga…) và bảng thuật ngữ trong `backend/catholic.py`.
+Mặc định bật khi dịch sang tiếng Việt: xưng hô theo cách dùng Công giáo (Thiên Chúa, Đức Ki-tô, Chúa Thánh Thần); tên riêng **trong Kinh Thánh** phiên âm (Mát-thêu, Phao-lô…), tên riêng **ngoài Kinh Thánh** giữ tiếng Anh (Augustine, John Paul II…), ký hiệu sách Kinh Thánh (Mt, Lc, Ga…) và bảng thuật ngữ trong `backend/catholic.py`.
 Glossary bạn nhập trên web được ưu tiên hơn bảng có sẵn. Câu trích Kinh Thánh do AI dịch, **không phải** bản dịch phụng vụ chính thức: hãy đối chiếu trước khi xuất bản.
+
+## Xuất Word
+Mọi loại tài liệu đều có nút **⬇ Word**. DOCX gốc giữ nguyên định dạng. PDF, ảnh, EPUB được dựng thành Word dạng chữ chảy (tiêu đề, bảng, ảnh, ngắt trang), dễ sửa nhưng không giống hệt bố cục gốc.
 
 ## Đưa lên GitHub + Render
 1. Tạo repo mới trên GitHub, tải **toàn bộ nội dung bên trong** thư mục này lên (để `Dockerfile` và `render.yaml` nằm ở gốc repo).

@@ -5,7 +5,7 @@ from urllib.parse import quote
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-import ai, docx_fmt, epub, pdf, tags, translator
+import ai, docx_fmt, epub, pdf, tags, translator, word
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("DATA_DIR", ROOT / "data")); (DATA / "jobs").mkdir(parents=True, exist_ok=True)
@@ -192,7 +192,7 @@ def download(jid: str, fmt: str = ""):
     if not any(s.get("tr") for s in segs): raise HTTPException(400, "Chưa có bản dịch.")
     native = {"pdf": "pdf", "image": "png", "docx": "docx", "epub": "epub"}[job["type"]]
     fmt = fmt or native
-    allowed = {"pdf": ["pdf", "md"], "image": ["png", "pdf", "md"], "docx": ["docx", "md"], "epub": ["epub", "azw3", "mobi", "md"]}[job["type"]]
+    allowed = {"pdf": ["pdf", "docx", "md"], "image": ["png", "pdf", "docx", "md"], "docx": ["docx", "md"], "epub": ["epub", "docx", "azw3", "mobi", "md"]}[job["type"]]
     if fmt not in allowed: raise HTTPException(400, "Định dạng xuất không hỗ trợ")
     out = d / f"out_{uuid.uuid4().hex[:8]}.{fmt}"
     try:
@@ -203,6 +203,8 @@ def download(jid: str, fmt: str = ""):
                 if st["bilingual"]: lines.append("> " + tags.plain(s["text"]))
                 lines.append(tags.plain(s.get("tr") or s["text"]) + "\n")
             out.write_text("\n".join(lines), encoding="utf8")
+        elif fmt == "docx" and job["type"] in ("pdf", "image"): word.from_pages(src, segs, st["bilingual"], out)
+        elif fmt == "docx" and job["type"] == "epub": word.from_epub(src, segs, st["bilingual"], out)
         elif job["type"] == "pdf": pdf.build(src, segs, st, out)
         elif job["type"] == "image":
             tmp = out.with_suffix(".work.pdf"); pdf.build(src, segs, st, tmp)

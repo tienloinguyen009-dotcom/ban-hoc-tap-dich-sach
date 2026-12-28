@@ -61,8 +61,8 @@ function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.appe
   const acts=el("div",{className:"r"},j.status=="done"&&j.provider!="demo"?"":run?btn("⏸ Tạm dừng",()=>act(()=>json(`/api/jobs/${j.id}/pause`,{method:"POST"}))):
      btn(j.done&&j.done<j.total?"▶ Tiếp tục":"▶ Dịch",()=>act(()=>json(`/api/jobs/${j.id}/start`,{method:"POST",body:form(ai())})),"pr"),
    btn("👁 Xem / sửa",()=>open_(j.id)));
-  if(j.done){const fm={pdf:["pdf","md"],image:["png","pdf","md"],docx:["docx","md"],epub:["epub","azw3","mobi","md"]}[j.type].filter(x=>j.kindle||!["azw3","mobi"].includes(x));
-   fm.forEach(x=>acts.append(btn("⬇ "+x.toUpperCase(),()=>download(j,x))))}
+  if(j.done){const fm={pdf:["pdf","docx","md"],image:["png","pdf","docx","md"],docx:["docx","md"],epub:["epub","docx","azw3","mobi","md"]}[j.type].filter(x=>j.kindle||!["azw3","mobi"].includes(x));
+   fm.forEach(x=>acts.append(btn("⬇ "+(x=="docx"?"Word":x.toUpperCase()),()=>download(j,x))))}
   if(!run&&j.tgt=="vi"){const c=j.style=="catholic";acts.append(btn(c?"Đổi sang thông thường":"✝ Đổi sang Công giáo",()=>{if(j.done&&!confirm("Bản dịch hiện có (kể cả chỗ đã sửa tay) sẽ bị xoá để dịch lại theo phong cách mới. Tiếp tục?"))return;
    act(()=>json(`/api/jobs/${j.id}/style`,{method:"POST",body:form({style:c?"general":"catholic"})}))}))}
   acts.append(btn("🗑",()=>confirm(`Xoá “${j.name}”?`)&&act(async()=>{await api(`/api/jobs/${j.id}`,{method:"DELETE"});jobs.delete(j.id);remember();if(cur==j.id){$("view").hidden=true;cur=null}draw()})));

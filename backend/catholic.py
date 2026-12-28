@@ -2,13 +2,16 @@
 Sửa / bổ sung trực tiếp bảng TERMS bên dưới theo quy ước của Ban Học Tập. Mỗi dòng: tiếng Anh = tiếng Việt."""
 import re
 
-VERSION = 1      # tăng số này khi sửa quy tắc/bảng để không dùng lại bản dịch cũ trong cache
+VERSION = 2      # tăng số này khi sửa quy tắc/bảng để không dùng lại bản dịch cũ trong cache
 
 RULES = """STYLE: Vietnamese CATHOLIC usage (Giáo hội Công giáo tại Việt Nam), never Protestant wording.
 - God = "Thiên Chúa" (not "Đức Chúa Trời"); Lord = "Chúa" / "Đức Chúa"; Jesus = "Đức Giê-su" / "Chúa Giê-su"; Christ = "Đức Ki-tô" (not "Christ"/"Đấng Christ"); Mary = "Đức Ma-ri-a" / "Đức Mẹ"; Holy Spirit = "Chúa Thánh Thần" (not "Đức Thánh Linh").
-- Biblical and saints' names in the hyphenated forms of the Nhóm Phiên Dịch Các Giờ Kinh Phụng Vụ: Mát-thêu, Mác-cô, Lu-ca, Gio-an, Phê-rô, Phao-lô, Mô-sê, Áp-ra-ham, Đa-vít, I-sai-a, Giê-rê-mi-a, Giu-se, Giê-ru-sa-lem, Ít-ra-en.
+- PROPER NAMES, two groups:
+  (1) People and places of the BIBLE only → Vietnamese transliteration in the hyphenated forms of the Nhóm Phiên Dịch Các Giờ Kinh Phụng Vụ: Mát-thêu, Mác-cô, Lu-ca, Gio-an, Phê-rô, Phao-lô, Mô-sê, Áp-ra-ham, Đa-vít, I-sai-a, Giê-rê-mi-a, Giu-se, Giê-ru-sa-lem, Ít-ra-en.
+  (2) Every name NOT from the Bible (later saints, popes, theologians, authors, historical and modern people, places, institutions) → keep the ENGLISH form, not transliterated: Augustine, Thomas Aquinas, Francis of Assisi, John Paul II, Benedict XVI, Newman, Constantinople, Oxford. If the source is not in English, use the usual English form of the name.
+  A later person who shares a biblical name is group 2 (John Henry Newman stays "John"). Titles are still translated: "Saint Augustine" = "thánh Augustine", "Pope John Paul II" = "Đức Giáo hoàng John Paul II".
 - Bible references use Catholic Vietnamese abbreviations: St, Xh, Lv, Ds, Đnl, Tv, Cn, Gv, Kn, Hc, Is, Gr, Mt, Mc, Lc, Ga, Cv, Rm, 1 Cr, 2 Cr, Gl, Ep, Pl, Cl, Dt, Gc, 1 Pr, Kh. Chapter and verse with a comma: "Ga 3,16".
-- Popes: "Đức Giáo hoàng" + Vietnamese-usage name (e.g. Gio-an Phao-lô II, Bê-nê-đi-tô XVI, Phan-xi-cô). Saints: "thánh" + name. Reverential register for God, Christ, Our Lady (Người, Ngài).
+- Reverential register for God, Christ, Our Lady (Người, Ngài); popes: "Đức Giáo hoàng"; saints: "thánh".
 - Keep Latin titles of Church documents (Lumen Gentium…) and give the Vietnamese title only where the source does.
 - Apply Catholic terms only where the word really has its religious sense (e.g. "mass" in physics stays "khối lượng")."""
 
@@ -53,7 +56,7 @@ encyclical = thông điệp
 apostolic exhortation = tông huấn
 apostolic constitution = tông hiến
 ecumenical council = công đồng chung
-Second Vatican Council = Công đồng Va-ti-ca-nô II
+Second Vatican Council = Công đồng Vatican II
 Holy See = Tòa Thánh
 pope = giáo hoàng
 cardinal = hồng y

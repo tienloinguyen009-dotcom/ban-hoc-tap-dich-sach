@@ -62,12 +62,15 @@ def main():
             if j["status"] != "running": break
             time.sleep(0.05)
         assert j["status"] == "done", (name, j)
-        fmts = {"pdf": ["pdf", "md"], "image": ["png", "pdf"], "docx": ["docx"], "epub": ["epub"]}[j["type"]]
+        fmts = {"pdf": ["pdf", "docx", "md"], "image": ["png", "pdf", "docx"], "docx": ["docx"], "epub": ["epub", "docx"]}[j["type"]]
         for bi in (False, True):
             c.post(f"/api/jobs/{jid}/settings", json={"bilingual": bi})
             for f in fmts:
                 d = c.get(f"/api/jobs/{jid}/download?fmt={f}"); assert d.status_code == 200, (name, f, d.text)
                 (OUT / f"{name.replace('.', '_')}{'_bi' if bi else ''}.{f}").write_bytes(d.content)
+                if f == "docx":
+                    w = Document(io.BytesIO(d.content))
+                    assert any(x.text for x in w.paragraphs) or w.tables, (name, "Word rỗng")
         if j["type"] in ("pdf", "image"):
             for mode in ("shrink", "expand", "next_page"):
                 c.post(f"/api/jobs/{jid}/settings", json={"overflow": mode, "min_font": 9, "font_scale": 1.2})
