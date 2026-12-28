@@ -1,5 +1,5 @@
 """Dịch theo lô: cửa sổ ngữ cảnh, bộ nhớ thuật ngữ, cache theo hash đoạn, tạm dừng / tiếp tục."""
-import hashlib, json, re, sqlite3, threading, time
+import csv, hashlib, json, re, sqlite3, threading, time
 import ai, catholic, tags
 
 LANGS = {"vi": "Vietnamese", "en": "English", "fr": "French", "de": "German", "it": "Italian", "es": "Spanish", "ja": "Japanese",
@@ -18,16 +18,51 @@ class Cache:
         with _lock: s.db.execute("insert or replace into c values(?,?)", (k, v)); s.db.commit()
 
 def parse_glossary(text):
-    """Mỗi dòng: thuật ngữ = bản dịch (chấp nhận =, →, tab, phẩy trong CSV)."""
+    """Mỗi dòng một cặp. Ưu tiên dấu = → -> tab (thuật ngữ được chứa dấu phẩy); không có thì coi là CSV."""
     out = {}
-    for line in str(text or "").splitlines():
-        m = re.match(r"\s*(.+?)\s*(?:=>|->|=|→|\t|,)\s*(.+?)\s*$", line)
-        if m and not line.lstrip().startswith("#"): out[m.group(1)] = m.group(2)
+    for line in str(text or "").lstrip("\ufeff").splitlines():
+        line = line.strip().lstrip("\ufeff")
+        if not line or line.startswith("#"): continue
+        m = re.match(r"(.+?)\s*(?:=>|->|=|→|\t)\s*(.+)$", line)
+        if m: k, v = m.group(1), m.group(2)
+        else:
+            row = next(csv.reader([line], skipinitialspace=True), [])
+            if len(row) < 2: continue
+            k, v = row[0], row[1]
+        k, v = " ".join(k.split()), v.strip()
+        if k and v and len(k) <= 200 and len(v) <= 300: out[k] = v
     return out
 
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_WORD = re.compile(r"\w+")
+_INDEX = {}
+
+def _index(glossary):
+    """Chỉ mục theo từ đầu tiên của thuật ngữ, dựng một lần: dò nhanh dù danh sách hàng trăm nghìn dòng."""
+    hit = _INDEX.get(id(glossary))
+    if hit and hit[0] is glossary and hit[1] == len(glossary): return hit[2], hit[3]
+    words, loose = {}, []
+    for k, v in list(glossary.items()):
+        low = " ".join(k.lower().split())
+        m = _WORD.match(low)
+        if m and not _CJK.search(low): words.setdefault(m.group(0), []).append((low, k, v))
+        else: loose.append((low, k, v))          # chữ Nhật/Trung/Hàn hoặc bắt đầu bằng ký hiệu: dò chuỗi con
+    if len(_INDEX) > 32: _INDEX.clear()
+    _INDEX[id(glossary)] = (glossary, len(glossary), words, loose)
+    return words, loose
+
 def used_terms(glossary, text):
-    low = tags.plain(text).lower()
-    return {k: v for k, v in glossary.items() if re.search(r"(?<!\w)" + re.escape(k.lower()), low)}
+    """Những thuật ngữ thật sự xuất hiện trong đoạn: khớp nguyên từ, chấp nhận số nhiều -s / -es."""
+    if not glossary: return {}
+    low = " ".join(tags.plain(text).lower().split())
+    words, loose = _index(glossary)
+    out = {k: v for term, k, v in loose if term in low}
+    for m in _WORD.finditer(low):
+        w, at = m.group(0), m.start()
+        for head in (w, w[:-1] if w.endswith("s") else "", w[:-2] if w.endswith("es") else ""):
+            for term, k, v in words.get(head, ()) if head else ():
+                if low.startswith(term, at) and re.compile(r"(?:es|s)?(?!\w)").match(low, at + len(term)): out[k] = v
+    return out
 
 def is_catholic(job): return job.get("style") == "catholic" and job["tgt"] == "vi"
 

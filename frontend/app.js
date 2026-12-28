@@ -14,10 +14,24 @@ $("src").value="en";$("tgt").value="vi";
 $("style").value=store.get("bht_style")||"catholic";$("style").onchange=()=>store.set("bht_style",$("style").value);
 function theme(t){document.documentElement.dataset.theme=t;store.set("bht_theme",t);document.querySelectorAll("#tg button").forEach(b=>b.classList.toggle("on",b.dataset.t==t))}
 document.querySelectorAll("#tg button").forEach(b=>b.onclick=()=>theme(b.dataset.t));theme(document.documentElement.dataset.theme);
-const countG=()=>$("gn").textContent=$("glossary").value.split("\n").filter(l=>/(=|→|\t|,|->)/.test(l)).length;
+/* ô gõ tay lưu trong localStorage; file lớn lưu trong IndexedDB (localStorage quá nhỏ) */
+let gfiles=[];
+const pairs=t=>t.split("\n").filter(l=>!l.trim().startsWith("#")&&/(=|→|\t|,|->)/.test(l)).length;
+const countG=()=>$("gn").textContent=(pairs($("glossary").value)+gfiles.reduce((n,f)=>n+f.n,0)).toLocaleString("vi-VN");
+function idb(mode,fn){return new Promise((ok,no)=>{try{const o=indexedDB.open("bht-dich",1);o.onupgradeneeded=()=>o.result.createObjectStore("kv");o.onerror=()=>no(o.error);
+ o.onsuccess=()=>{const t=o.result.transaction("kv",mode),r=fn(t.objectStore("kv"));t.oncomplete=()=>ok(r.result);t.onerror=()=>no(t.error)}}catch(e){no(e)}})}
+const saveG=()=>idb("readwrite",s=>s.put(gfiles,"glossary")).catch(()=>say("ust","⚠ Trình duyệt không lưu được danh sách; lần sau cần tải lại.","er"));
+function drawG(){$("glist").replaceChildren(...gfiles.map((f,i)=>el("div",{className:"r"},el("span",{className:"mu",textContent:`📄 ${f.name} · ${f.n.toLocaleString("vi-VN")} mục`}),
+  el("button",{className:"b",textContent:"Gỡ",onclick:()=>{gfiles.splice(i,1);drawG();saveG()}}))));countG()}
 $("glossary").value=store.get("bht_gloss")||"";countG();
 $("glossary").oninput=()=>{store.set("bht_gloss",$("glossary").value);countG()};
-$("gfile").onchange=async e=>{const f=e.target.files[0];if(f){$("glossary").value=($("glossary").value+"\n"+await f.text()).trim();$("glossary").oninput()}e.target.value=""};
+$("gfile").onchange=async e=>{for(const f of e.target.files){const text=await f.text();
+  if(text.includes("\ufffd")){say("ust",`❌ ${f.name}: không phải UTF-8 (Excel: lưu thành “CSV UTF-8”).`,"er");continue}
+  gfiles=gfiles.filter(x=>x.name!==f.name);gfiles.push({name:f.name,text,n:pairs(text)})}
+ e.target.value="";if(new Blob(gfiles.map(f=>f.text)).size>8<<20){gfiles.pop();say("ust","❌ Tổng glossary vượt 8 MB, file cuối chưa được thêm.","er")}drawG();saveG()};
+const gReady=idb("readonly",s=>s.get("glossary")).then(v=>{gfiles=v||[];drawG()}).catch(()=>{});
+/* file tải lên đứng trước, ô gõ tay đứng sau nên được ưu tiên khi trùng */
+const glossaryBlob=()=>new Blob([...gfiles.map(f=>f.text+"\n"),$("glossary").value],{type:"text/plain"});
 $("prov").onchange=()=>$("model").value={gemini:"gemini-3.5-flash-lite",openai:"gpt-5-mini",demo:""}[$("prov").value];
 const ai=()=>({provider:$("prov").value,model:$("model").value.trim(),api_key:$("key").value.trim()});
 $("test").onclick=async()=>{if($("prov").value=="demo")return say("ast","Chế độ chạy thử không cần key.","ok");say("ast","⏳ …");
@@ -43,7 +57,7 @@ setInterval(()=>{if(!document.hidden)kShow()},3000);
 const jobs=new Map();
 const remember=()=>store.set("bht_jobs",JSON.stringify([...jobs.keys()]));
 async function upload(list){for(const f of list){say("ust",`⏳ Đang đọc ${f.name}… (PDF scan / ảnh cần OCR nên lâu hơn)`);
- try{const j=await json("/api/jobs",{method:"POST",body:form({file:f,src:$("src").value,tgt:$("tgt").value,glossary:$("glossary").value,domain:$("domain").value,style:$("style").value})});
+ try{const j=await json("/api/jobs",{method:"POST",body:form({file:f,src:$("src").value,tgt:$("tgt").value,glossary_file:(await gReady,glossaryBlob()),domain:$("domain").value,style:$("style").value})});
   jobs.set(j.id,j);remember();say("ust",`✓ ${j.name}: ${j.total} đoạn · ${j.units.length} ${j.type=="pdf"?"trang":"phần"}. Bấm “Dịch” ở bước 3.`,"ok");draw();open_(j.id)}
  catch(e){say("ust",`❌ ${f.name}: ${e.message}`,"er")}}}
 $("files").onchange=e=>{upload([...e.target.files]);e.target.value=""};

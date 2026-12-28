@@ -13,7 +13,8 @@
 <div><label>Chuyên ngành / văn phong (không bắt buộc)</label><input id="domain" placeholder="VD: thần học, giọng trang trọng"></div></div>
 <details><summary>📖 Thuật ngữ (glossary) · <span id="gn">0</span> mục</summary>
 <textarea id="glossary" rows="4" placeholder="grace = ân sủng&#10;covenant = giao ước"></textarea>
-<label class="b file">📂 Tải file .txt/.csv<input type="file" id="gfile" accept=".txt,.csv,.tsv" hidden></label></details>
+<label class="b file">📂 Tải danh sách .txt/.csv/.tsv (tối đa 8 MB)<input type="file" id="gfile" accept=".txt,.csv,.tsv" multiple hidden></label>
+<div id="glist"></div><div class="st">Thuật ngữ gõ trong ô trên được ưu tiên hơn danh sách tải lên.</div></details>
 <label class="drop" id="drop"><b>Kéo – thả nhiều file vào đây</b><span>hoặc bấm để chọn · PDF (kể cả scan) · EPUB · AZW3 · MOBI · DOC · DOCX · JPG · PNG · WEBP</span>
 <input type="file" id="files" multiple hidden accept=".pdf,.epub,.azw3,.azw,.mobi,.doc,.docx,.jpg,.jpeg,.png,.webp"></label>
 <div class="st" id="ust"></div></section>

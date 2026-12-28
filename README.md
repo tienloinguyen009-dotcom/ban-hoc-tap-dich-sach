@@ -25,6 +25,9 @@ Dịch xong, chọn **Mức highlight** (Ít / Vừa / Nhiều) rồi bấm **Hi
 ## Xuất Word
 Mọi loại tài liệu đều có nút **⬇ Word**. DOCX gốc giữ nguyên định dạng. PDF, ảnh, EPUB được dựng thành Word dạng chữ chảy (tiêu đề, bảng, ảnh, ngắt trang), dễ sửa nhưng không giống hệt bố cục gốc.
 
+## Glossary lớn
+Mỗi dòng một cặp: `grace = ân sủng`, hoặc hai cột CSV/TSV (Excel: lưu **CSV UTF-8**). Tải được nhiều file, tổng tối đa **8 MB** (khoảng 200.000 dòng); danh sách được nhớ trong trình duyệt. Khớp nguyên từ, chấp nhận số nhiều -s/-es. Đổi glossary không ảnh hưởng tài liệu đã tải: hãy tải lại tài liệu.
+
 ## Đưa lên GitHub + Render
 1. Tạo repo mới trên GitHub, tải **toàn bộ nội dung bên trong** thư mục này lên (để `Dockerfile` và `render.yaml` nằm ở gốc repo).
 2. Trên Render: **New → Blueprint** → chọn repo → **Apply**. (Hoặc New → Web Service → chọn repo, Language = Docker.)

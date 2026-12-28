@@ -10,6 +10,7 @@ import ai, docx_fmt, epub, highlight, pdf, tags, translator, word
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("DATA_DIR", ROOT / "data")); (DATA / "jobs").mkdir(parents=True, exist_ok=True)
 MAX_MB = int(os.environ.get("MAX_MB", "200"))
+MAX_GLOSSARY_MB = 8
 IMG = {".jpg", ".jpeg", ".png", ".webp"}
 EXTS = IMG | {".pdf", ".epub", ".mobi", ".azw3", ".azw", ".doc", ".docx"}
 CACHE = translator.Cache(DATA / "cache.sqlite")
@@ -50,11 +51,16 @@ def summary(job):
 def health(): return {"ok": True}
 
 @app.post("/api/jobs")
-def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form("vi"), glossary: str = Form(""), domain: str = Form(""), style: str = Form("catholic")):
+def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form("vi"), glossary: str = Form(""), domain: str = Form(""), style: str = Form("catholic"), glossary_file: UploadFile = File(None)):
     name = Path(file.filename or "sach").name
     ext = Path(name).suffix.lower()
     if ext not in EXTS: raise HTTPException(400, f"Chưa hỗ trợ định dạng {ext or '(không rõ)'}")
     if src not in translator.LANGS or tgt not in translator.LANGS: raise HTTPException(400, "Ngôn ngữ không hỗ trợ")
+    if glossary_file:          # danh sách lớn gửi dạng file (ô chữ thường bị giới hạn 1 MB)
+        raw = glossary_file.file.read((MAX_GLOSSARY_MB << 20) + 1)
+        if len(raw) > MAX_GLOSSARY_MB << 20: raise HTTPException(400, f"Glossary quá lớn (tối đa {MAX_GLOSSARY_MB} MB).")
+        try: glossary = raw.decode("utf-8-sig") + "\n" + glossary
+        except UnicodeDecodeError: raise HTTPException(400, "Glossary phải là chữ UTF-8 (Excel: Lưu thành “CSV UTF-8”).")
     jid = uuid.uuid4().hex; d = jdir(jid); d.mkdir()
     try:
         raw, size = d / ("source" + ext), 0
