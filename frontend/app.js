@@ -67,30 +67,52 @@ const drop=$("drop");
 drop.addEventListener("drop",e=>upload([...e.dataTransfer.files]));
 window.addEventListener("dragover",e=>e.preventDefault());window.addEventListener("drop",e=>e.preventDefault());
 
+/* ---- tạo glossary ---- */
+let glid=null;
+async function openGl(id){glid=id;const j=jobs.get(id);$("gl").hidden=false;$("glname").textContent=j.name;say("glmsg","");
+ try{const list=await json(`/api/jobs/${id}/terms`);if(glid!==id)return;$("gltext").value=list.map(t=>`${t.s} = ${t.t}`).join("\n");
+  say("glinfo",list.length?`${list.length.toLocaleString("vi-VN")} mục`+(j.term_done<j.term_total?` · mới quét ${j.term_done}/${j.term_total} phần`:""):"Chưa tìm được mục nào.");$("gl").scrollIntoView({behavior:"smooth"})}
+ catch(e){say("glmsg","❌ "+e.message,"er")}}
+const glPairs=()=>$("gltext").value.split("\n").map(l=>{const i=l.indexOf("=");return i<0?null:[l.slice(0,i).trim(),l.slice(i+1).trim()]}).filter(p=>p&&p[0]&&p[1]);
+function saveFile(name,text){const u=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));el("a",{href:u,download:name}).click();setTimeout(()=>URL.revokeObjectURL(u),5000)}
+const glName=ext=>`Glossary ${jobs.get(glid).name.replace(/\.[^.]+$/,"")}.${ext}`;
+const csvCell=v=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
+function glSave(ext){const p=glPairs();if(!p.length)return say("glmsg","Danh sách trống.","er");
+ saveFile(glName(ext),ext=="csv"?"\ufeff"+p.map(x=>x.map(csvCell).join(",")).join("\r\n"):p.map(x=>x.join(" = ")).join("\n"));say("glmsg",`✅ Đã tải ${p.length} mục.`,"ok")}
+$("glcsv").onclick=()=>glSave("csv");$("gltxt").onclick=()=>glSave("txt");
+$("glclose").onclick=()=>{$("gl").hidden=true;glid=null};
+$("glkeep").onclick=async()=>{const p=glPairs();if(!p.length)return say("glmsg","Danh sách trống.","er");await gReady;
+ const name=glName("txt"),text=p.map(x=>x.join(" = ")).join("\n");gfiles=gfiles.filter(f=>f.name!==name);gfiles.push({name,text,n:p.length});drawG();await saveG();
+ say("glmsg",`✅ Đã thêm ${p.length} mục vào mục “📖 Thuật ngữ” ở bước 1. Các tài liệu tải lên sau sẽ dùng danh sách này.`,"ok")};
+$("gluse").onclick=async()=>{try{const r=await send("POST",`/api/jobs/${glid}/glossary`,{text:$("gltext").value,retranslate:$("glredo").checked});
+ jobs.set(glid,r);draw();if(cur==glid)show();say("glmsg",`✅ Đã áp dụng (${r.added} mục mới hoặc thay đổi)`+(r.redo?` · ${r.redo} đoạn cần dịch lại: bấm ▶ Tiếp tục ở bước 3.`:"."),"ok")}catch(e){say("glmsg","❌ "+e.message,"er")}};
+
 /* ---- tiến độ ---- */
 async function act(f){try{const j=await f();if(j&&j.id){jobs.set(j.id,j);draw()}}catch(e){say("ust","❌ "+e.message,"er")}}
 function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.append(el("div",{className:"st",textContent:"Chưa có tài liệu nào."}));
- for(const j of jobs.values()){const run=j.status=="running",hling=run&&j.task=="highlight",pct=hling?Math.round(j.hl_done/(j.hl_total||1)*100):j.total?Math.round(j.done/j.total*100):0;
+ for(const j of jobs.values()){const run=j.status=="running",hling=run&&j.task=="highlight",scan=run&&j.task=="glossary",pct=scan?Math.round(j.term_done/(j.term_total||1)*100):hling?Math.round(j.hl_done/(j.hl_total||1)*100):j.total?Math.round(j.done/j.total*100):0;
   const btn=(t,fn,cls="")=>el("button",{className:"b "+cls,textContent:t,onclick:fn});
   const acts=el("div",{className:"r"},j.status=="done"&&j.provider!="demo"?"":run?btn("⏸ Tạm dừng",()=>act(()=>json(`/api/jobs/${j.id}/pause`,{method:"POST"}))):
      btn(j.done&&j.done<j.total?"▶ Tiếp tục":"▶ Dịch",()=>act(()=>json(`/api/jobs/${j.id}/start`,{method:"POST",body:form(ai())})),"pr"),
    btn("👁 Xem / sửa",()=>open_(j.id)));
+  if(!run)acts.append(btn("📚 Tạo glossary",()=>act(()=>json(`/api/jobs/${j.id}/terms/scan`,{method:"POST",body:form(ai())}))));
+  if(!run&&(j.term_count||j.done))acts.append(btn("📋 Xem glossary",()=>openGl(j.id)));
   if(!run&&j.done)acts.append(btn("🖍 Highlight ý chính",()=>act(()=>json(`/api/jobs/${j.id}/highlight`,{method:"POST",body:form({...ai(),level:$("hllevel").value})}))));
   if(j.done){const fm={pdf:["pdf","docx","md"],image:["png","pdf","docx","md"],docx:["docx","md"],epub:["epub","docx","azw3","mobi","md"]}[j.type].filter(x=>j.kindle||!["azw3","mobi"].includes(x));
    fm.forEach(x=>acts.append(btn("⬇ "+(x=="docx"?"Word":x.toUpperCase()),()=>download(j,x))))}
   if(!run&&j.tgt=="vi"){const c=j.style=="catholic";acts.append(btn(c?"Đổi sang thông thường":"✝ Đổi sang Công giáo",()=>{if(j.done&&!confirm("Bản dịch hiện có (kể cả chỗ đã sửa tay) sẽ bị xoá để dịch lại theo phong cách mới. Tiếp tục?"))return;
    act(()=>json(`/api/jobs/${j.id}/style`,{method:"POST",body:form({style:c?"general":"catholic"})}))}))}
-  acts.append(btn("🗑",()=>confirm(`Xoá “${j.name}”?`)&&act(async()=>{await api(`/api/jobs/${j.id}`,{method:"DELETE"});jobs.delete(j.id);remember();if(cur==j.id){$("view").hidden=true;cur=null}draw()})));
+  acts.append(btn("🗑",()=>confirm(`Xoá “${j.name}”?`)&&act(async()=>{await api(`/api/jobs/${j.id}`,{method:"DELETE"});jobs.delete(j.id);remember();if(cur==j.id){$("view").hidden=true;cur=null}if(glid==j.id){$("gl").hidden=true;glid=null}draw()})));
   const units=el("div",{className:"units"},...j.units.map((u,i)=>el("span",{className:u.total&&u.done==u.total?"ok":"",title:u.label,textContent:(j.type=="pdf"?"Tr.":"P.")+(i+1)+` ${u.done}/${u.total}`})));
   box.append(el("div",{className:"job"},el("div",{className:"t",textContent:j.name}),
-   el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · `+(j.style=="catholic"&&j.tgt=="vi"?"✝ Công giáo · ":"")+`${hling?`🖍 Đang highlight ${j.hl_done}/${j.hl_total}`:STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.hl_count?` · 🖍 ${j.hl_count} ý`:"")+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
+   el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · `+(j.style=="catholic"&&j.tgt=="vi"?"✝ Công giáo · ":"")+`${scan?`📚 Đang lọc thuật ngữ ${j.term_done}/${j.term_total} · ${j.term_count} mục`:hling?`🖍 Đang highlight ${j.hl_done}/${j.hl_total}`:STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.hl_count?` · 🖍 ${j.hl_count} ý`:"")+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
    el("div",{className:"bar"},el("i",{style:`width:${pct}%`})),units,...(j.error?[el("div",{className:"st er",textContent:j.error})]:[]),acts))}}
 async function download(j,fmt){say("ust","⏳ Đang đóng gói "+fmt.toUpperCase()+"…");
  try{const r=await api(`/api/jobs/${j.id}/download?fmt=${fmt}`);const m=(r.headers.get("Content-Disposition")||"").match(/UTF-8''(.+)$/);
   const u=URL.createObjectURL(await r.blob());el("a",{href:u,download:m?decodeURIComponent(m[1]):"ban-dich."+fmt}).click();setTimeout(()=>URL.revokeObjectURL(u),5000);say("ust","✅ Đã tải xuống.","ok")}
  catch(e){say("ust","❌ "+e.message,"er")}}
 setInterval(async()=>{for(const j of[...jobs.values()]){if(j.status!="running")continue;
- try{const n=await json("/api/jobs/"+j.id);jobs.set(j.id,n);if(n.task=="highlight"&&n.status!="running"){n.settings.highlight=true;if(cur==j.id)$("highlight").checked=true}draw();if(cur==j.id&&$("editor").hidden&&(n.status!="running"||n.units[unit].done!=j.units[unit].done||n.hl_done!=j.hl_done))show()}catch(e){}}},1500);
+ try{const n=await json("/api/jobs/"+j.id);jobs.set(j.id,n);if(n.task=="glossary"&&n.status!="running"&&n.term_count)openGl(j.id);if(n.task=="highlight"&&n.status!="running"){n.settings.highlight=true;if(cur==j.id)$("highlight").checked=true}draw();if(cur==j.id&&$("editor").hidden&&(n.status!="running"||n.units[unit].done!=j.units[unit].done||n.hl_done!=j.hl_done))show()}catch(e){}}},1500);
 
 /* ---- xem trước ---- */
 let cur=null,unit=0,mode="side",seq=0,editing=null;

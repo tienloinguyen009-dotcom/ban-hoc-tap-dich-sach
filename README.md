@@ -28,6 +28,13 @@ Mọi loại tài liệu đều có nút **⬇ Word**. DOCX gốc giữ nguyên 
 ## Glossary lớn
 Mỗi dòng một cặp: `grace = ân sủng`, hoặc hai cột CSV/TSV (Excel: lưu **CSV UTF-8**). Tải được nhiều file, tổng tối đa **8 MB** (khoảng 200.000 dòng); danh sách được nhớ trong trình duyệt. Khớp nguyên từ, chấp nhận số nhiều -s/-es. Đổi glossary không ảnh hưởng tài liệu đã tải: hãy tải lại tài liệu.
 
+## 📚 Tạo glossary từ tài liệu
+1. Tải sách lên → **📚 Tạo glossary** (nên làm trước khi dịch).
+2. Sửa danh sách: mỗi dòng `thuật ngữ = bản dịch`.
+3. **Dùng cho tài liệu này**, **Tải CSV/TXT** để lưu, hoặc **Thêm vào danh sách dùng chung** cho sách sau.
+
+Bước này gọi AI nên tốn hạn mức. Hãy duyệt lại trước khi dùng: AI có thể đề xuất sai.
+
 ## Đưa lên GitHub + Render
 1. Tạo repo mới trên GitHub, tải **toàn bộ nội dung bên trong** thư mục này lên (để `Dockerfile` và `render.yaml` nằm ở gốc repo).
 2. Trên Render: **New → Blueprint** → chọn repo → **Apply**. (Hoặc New → Web Service → chọn repo, Language = Docker.)

@@ -5,7 +5,7 @@ from urllib.parse import quote
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-import ai, docx_fmt, epub, highlight, pdf, tags, translator, word
+import ai, docx_fmt, epub, glossary, highlight, pdf, tags, translator, word
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("DATA_DIR", ROOT / "data")); (DATA / "jobs").mkdir(parents=True, exist_ok=True)
@@ -45,7 +45,8 @@ def summary(job):
     return {"style": job.get("style", "general"), **{k: job[k] for k in keys}, "units": units, "total": len(job["segments"]), "done": sum(bool(s.get("tr")) for s in job["segments"]),
             "kindle": bool(shutil.which("ebook-convert")), "task": job.get("task", "translate"),
             "hl_total": sum(highlight.wanted(s) for s in job["segments"]), "hl_done": sum(highlight.wanted(s) and "hl" in s for s in job["segments"]),
-            "hl_count": sum(len(s.get("hl") or []) for s in job["segments"])}
+            "hl_count": sum(len(s.get("hl") or []) for s in job["segments"]),
+            "term_done": job.get("term_done", 0), "term_total": job.get("term_total", 0), "term_count": len(job.get("terms", {}))}
 
 @app.get("/healthz")
 def health(): return {"ok": True}
@@ -138,6 +139,47 @@ def start_highlight(jid: str, provider: str = Form(...), model: str = Form(""), 
             save(job)
         t = threading.Thread(target=work, daemon=True); RUN[jid] = (t, stop); t.start()
     return summary(job)
+
+@app.post("/api/jobs/{jid}/terms/scan")
+def scan_terms(jid: str, provider: str = Form(...), model: str = Form(""), api_key: str = Form("")):
+    job = get(jid)
+    if provider not in ("gemini", "openai", "demo"): raise HTTPException(400, "Nhà cung cấp không hợp lệ")
+    if provider != "demo" and not api_key.strip(): raise HTTPException(400, "Thiếu API key")
+    if not re.fullmatch(r"[\w.\-]{0,80}", model): raise HTTPException(400, "Model ID không hợp lệ")
+    with LOCK:
+        if jid in RUN and RUN[jid][0].is_alive(): raise HTTPException(409, "Tài liệu đang chạy, hãy đợi hoặc tạm dừng.")
+        job.update(status="running", error="", task="glossary")
+        stop = threading.Event()
+        def work():
+            try: glossary.run(job, api_key, lambda: save(job), stop, provider, model)
+            except Exception as e:
+                msg = str(e)
+                for k in ai.split_keys(api_key): msg = msg.replace(k, "…")
+                job.update(status="error", error=msg[:400])
+            save(job)
+        t = threading.Thread(target=work, daemon=True); RUN[jid] = (t, stop); t.start()
+    return summary(job)
+
+@app.get("/api/jobs/{jid}/terms")
+def terms(jid: str): return glossary.listing(get(jid))
+
+@app.post("/api/jobs/{jid}/glossary")
+def use_glossary(jid: str, body: dict = Body(...)):
+    """Đưa danh sách đã duyệt vào tài liệu; tuỳ chọn xoá bản dịch của những đoạn có thuật ngữ thay đổi để dịch lại."""
+    job = get(jid)
+    if jid in RUN and RUN[jid][0].is_alive(): raise HTTPException(409, "Hãy tạm dừng và đợi lượt hiện tại xong.")
+    new = translator.parse_glossary(str(body.get("text", ""))[:MAX_GLOSSARY_MB << 20])
+    if not new: raise HTTPException(400, "Danh sách trống (mỗi dòng: thuật ngữ = bản dịch).")
+    changed = {k: v for k, v in new.items() if job["glossary"].get(k) != v}
+    job["glossary"] = {**job["glossary"], **new}
+    redo = 0
+    if body.get("retranslate") and changed:
+        for s in job["segments"]:
+            if s.get("tr") and translator.used_terms(changed, s["text"]):
+                s.pop("tr"); s.pop("hl", None); redo += 1
+        if redo: job.update(status="paused", error="")
+    save(job)
+    return {**summary(job), "added": len(changed), "redo": redo}
 
 @app.post("/api/jobs/{jid}/style")
 def set_style(jid: str, style: str = Form(...)):

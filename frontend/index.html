@@ -28,6 +28,14 @@
 <section class="p"><h2>3. Tiến độ dịch</h2>
 <div class="r" style="margin:0 0 12px"><label class="chk">🖍 Mức highlight <select id="hllevel"><option value="low">Ít (chỉ ý chốt)</option><option value="mid" selected>Vừa</option><option value="high">Nhiều</option></select></label></div><div id="jobs"><div class="st">Chưa có tài liệu nào.</div></div></section>
 
+<section class="p" id="gl" hidden><h2>📚 Glossary của tài liệu · <span id="glname"></span></h2>
+<div class="st" id="glinfo"></div>
+<textarea id="gltext" rows="14" spellcheck="false" placeholder="thuật ngữ = bản dịch"></textarea>
+<div class="st">Mỗi dòng một mục, xếp theo số lần xuất hiện. Hãy sửa bản dịch, xoá dòng không cần rồi mới dùng.</div>
+<div class="r"><button class="b" id="glcsv">⬇ Tải CSV (Excel)</button><button class="b" id="gltxt">⬇ Tải TXT</button><button class="b" id="glkeep">➕ Thêm vào danh sách dùng chung</button></div>
+<div class="r"><label class="chk"><input type="checkbox" id="glredo" checked> Dịch lại những đoạn có thuật ngữ thay đổi</label><button class="b pr" id="gluse">✓ Dùng cho tài liệu này</button><button class="b" id="glclose">Đóng</button></div>
+<div class="st" id="glmsg"></div></section>
+
 <section class="p" id="view" hidden><h2>4. Xem trước &amp; chỉnh sửa · <span id="vname"></span></h2>
 <div class="g" id="pdfctl">
 <div><label>PDF Font Scale: <output id="o_font_scale"></output></label><input type="range" id="font_scale" min="0.6" max="1.4" step="0.05"></div>
