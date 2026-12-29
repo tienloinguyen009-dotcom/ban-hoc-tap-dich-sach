@@ -96,7 +96,7 @@ def _ocr(page, lang):
     im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "p.png"); im.save(p)
-        r = subprocess.run(["tesseract", p, "stdout", "-l", OCR_LANG.get(lang, "eng"), "--psm", "3", "tsv"], capture_output=True, text=True, timeout=300)
+        r = subprocess.run(["tesseract", p, "stdout", "-l", OCR_LANG.get(lang, lang if "+" in lang else "eng"), "--psm", "3", "tsv"], capture_output=True, text=True, timeout=300)
     if r.returncode: raise ValueError("OCR lỗi: " + r.stderr.strip()[:200])
     words = {}
     for w in csv.DictReader(io.StringIO(r.stdout), delimiter="\t", quoting=csv.QUOTE_NONE):

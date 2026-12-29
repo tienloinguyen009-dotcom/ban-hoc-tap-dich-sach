@@ -56,11 +56,15 @@ setInterval(()=>{if(!document.hidden)kShow()},3000);
 /* ---- tải file ---- */
 const jobs=new Map();
 const remember=()=>store.set("bht_jobs",JSON.stringify([...jobs.keys()]));
-async function upload(list){for(const f of list){say("ust",`⏳ Đang đọc ${f.name}… (PDF scan / ảnh cần OCR nên lâu hơn)`);
- try{const j=await json("/api/jobs",{method:"POST",body:form({file:f,src:$("src").value,tgt:$("tgt").value,glossary_file:(await gReady,glossaryBlob()),domain:$("domain").value,style:$("style").value})});
-  jobs.set(j.id,j);remember();say("ust",`✓ ${j.name}: ${j.total} đoạn · ${j.units.length} ${j.type=="pdf"?"trang":"phần"}. Bấm “Dịch” ở bước 3.`,"ok");draw();open_(j.id)}
+async function upload(list,mode="translate"){for(const f of list){say("ust",`⏳ Đang đọc ${f.name}… (PDF scan / ảnh cần OCR nên lâu hơn)`);
+ try{const j=await json("/api/jobs",{method:"POST",body:form({file:f,src:$("src").value,tgt:$("tgt").value,glossary_file:(await gReady,glossaryBlob()),domain:$("domain").value,style:$("style").value,mode})});
+  jobs.set(j.id,j);remember();if(mode=="bitext"){draw();
+   if($("prov").value!="demo"&&!$("key").value.trim())say("ust",`✓ Đã đọc ${j.name}. Nhập API key ở bước 2 rồi bấm “Lọc glossary” ở bước 3.`,"ok");
+   else{say("ust",`✓ Đã đọc ${j.name}: ${j.total} đoạn. Đang lọc glossary…`,"ok");await act(()=>json(`/api/jobs/${j.id}/terms/scan`,{method:"POST",body:form(ai())}))}}
+  else{say("ust",`✓ ${j.name}: ${j.total} đoạn · ${j.units.length} ${j.type=="pdf"?"trang":"phần"}. Bấm “Dịch” ở bước 3.`,"ok");draw();open_(j.id)}}
  catch(e){say("ust",`❌ ${f.name}: ${e.message}`,"er")}}}
 $("files").onchange=e=>{upload([...e.target.files]);e.target.value=""};
+$("bifiles").onchange=e=>{upload([...e.target.files],"bitext");e.target.value=""};
 const drop=$("drop");
 ["dragenter","dragover"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add("over")}));
 ["dragleave","drop"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove("over")}));
@@ -70,10 +74,12 @@ window.addEventListener("dragover",e=>e.preventDefault());window.addEventListene
 /* ---- tạo glossary ---- */
 let glid=null;
 async function openGl(id){glid=id;const j=jobs.get(id);$("gl").hidden=false;$("glname").textContent=j.name;say("glmsg","");
- try{const list=await json(`/api/jobs/${id}/terms`);if(glid!==id)return;$("gltext").value=list.map(t=>`${t.s} = ${t.t}`).join("\n");
+ try{const list=await json(`/api/jobs/${id}/terms`);if(glid!==id)return;const bi=j.mode=="bitext";$("gluse").hidden=bi;$("glredo").parentElement.hidden=bi;
+  $("gltext").value=list.map(t=>(t.unsure?"# ? ":"")+`${t.s} = ${t.t}`+(t.alt&&t.alt.length?`\n#    cách dịch khác: ${t.alt.join(" | ")}`:"")).join("\n");
+  const doubt=list.filter(t=>t.unsure).length;if(bi)say("glmsg",doubt?`${doubt} mục có dấu “# ?” là dịch thoáng, chưa được dùng. Muốn dùng thì xoá “# ? ” ở đầu dòng.`:"");
   say("glinfo",list.length?`${list.length.toLocaleString("vi-VN")} mục`+(j.term_done<j.term_total?` · mới quét ${j.term_done}/${j.term_total} phần`:""):"Chưa tìm được mục nào.");$("gl").scrollIntoView({behavior:"smooth"})}
  catch(e){say("glmsg","❌ "+e.message,"er")}}
-const glPairs=()=>$("gltext").value.split("\n").map(l=>{const i=l.indexOf("=");return i<0?null:[l.slice(0,i).trim(),l.slice(i+1).trim()]}).filter(p=>p&&p[0]&&p[1]);
+const glPairs=()=>$("gltext").value.split("\n").filter(l=>!l.trim().startsWith("#")).map(l=>{const i=l.indexOf("=");return i<0?null:[l.slice(0,i).trim(),l.slice(i+1).trim()]}).filter(p=>p&&p[0]&&p[1]);
 function saveFile(name,text){const u=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));el("a",{href:u,download:name}).click();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 const glName=ext=>`Glossary ${jobs.get(glid).name.replace(/\.[^.]+$/,"")}.${ext}`;
 const csvCell=v=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
@@ -90,7 +96,7 @@ $("gluse").onclick=async()=>{try{const r=await send("POST",`/api/jobs/${glid}/gl
 /* ---- tiến độ ---- */
 async function act(f){try{const j=await f();if(j&&j.id){jobs.set(j.id,j);draw()}}catch(e){say("ust","❌ "+e.message,"er")}}
 function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.append(el("div",{className:"st",textContent:"Chưa có tài liệu nào."}));
- for(const j of jobs.values()){const run=j.status=="running",hling=run&&j.task=="highlight",scan=run&&j.task=="glossary",pct=scan?Math.round(j.term_done/(j.term_total||1)*100):hling?Math.round(j.hl_done/(j.hl_total||1)*100):j.total?Math.round(j.done/j.total*100):0;
+ for(const j of jobs.values()){if(j.mode=="bitext"){box.append(bitextCard(j));continue}const run=j.status=="running",hling=run&&j.task=="highlight",scan=run&&j.task=="glossary",pct=scan?Math.round(j.term_done/(j.term_total||1)*100):hling?Math.round(j.hl_done/(j.hl_total||1)*100):j.total?Math.round(j.done/j.total*100):0;
   const btn=(t,fn,cls="")=>el("button",{className:"b "+cls,textContent:t,onclick:fn});
   const acts=el("div",{className:"r"},j.status=="done"&&j.provider!="demo"?"":run?btn("⏸ Tạm dừng",()=>act(()=>json(`/api/jobs/${j.id}/pause`,{method:"POST"}))):
      btn(j.done&&j.done<j.total?"▶ Tiếp tục":"▶ Dịch",()=>act(()=>json(`/api/jobs/${j.id}/start`,{method:"POST",body:form(ai())})),"pr"),
@@ -107,6 +113,15 @@ function draw(){const box=$("jobs");box.replaceChildren();if(!jobs.size)box.appe
   box.append(el("div",{className:"job"},el("div",{className:"t",textContent:j.name}),
    el("div",{className:"mu",textContent:`${LANGS[j.src]} → ${LANGS[j.tgt]} · `+(j.style=="catholic"&&j.tgt=="vi"?"✝ Công giáo · ":"")+`${scan?`📚 Đang lọc thuật ngữ ${j.term_done}/${j.term_total} · ${j.term_count} mục`:hling?`🖍 Đang highlight ${j.hl_done}/${j.hl_total}`:STATUS[j.status]} · ${j.done}/${j.total} đoạn (${pct}%)`+(j.hl_count?` · 🖍 ${j.hl_count} ý`:"")+(j.provider=="demo"?" · CHẠY THỬ, chưa phải bản dịch thật":"")}),
    el("div",{className:"bar"},el("i",{style:`width:${pct}%`})),units,...(j.error?[el("div",{className:"st er",textContent:j.error})]:[]),acts))}}
+function bitextCard(j){const run=j.status=="running",pct=j.term_total?Math.round(j.term_done/j.term_total*100):0;
+ const btn=(t,fn,cls="")=>el("button",{className:"b "+cls,textContent:t,onclick:fn});
+ const acts=el("div",{className:"r"},run?btn("⏸ Tạm dừng",()=>act(()=>json(`/api/jobs/${j.id}/pause`,{method:"POST"}))):
+   btn(j.term_done&&j.term_done<j.term_total?"▶ Tiếp tục lọc":"📚 Lọc glossary",()=>act(()=>json(`/api/jobs/${j.id}/terms/scan`,{method:"POST",body:form(ai())})),"pr"));
+ if(!run&&j.term_count)acts.append(btn("📋 Xem glossary",()=>openGl(j.id)));
+ acts.append(btn("🗑",()=>confirm(`Xoá “${j.name}”?`)&&act(async()=>{await api(`/api/jobs/${j.id}`,{method:"DELETE"});jobs.delete(j.id);remember();if(glid==j.id){$("gl").hidden=true;glid=null}draw()})));
+ return el("div",{className:"job"},el("div",{className:"t",textContent:"🔀 "+j.name}),
+  el("div",{className:"mu",textContent:`Song ngữ ${LANGS[j.src]} – ${LANGS[j.tgt]} · ${run?"⏳ Đang lọc":STATUS[j.status]} · ${j.term_done}/${j.term_total||"?"} phần · ${j.term_count} mục`+(j.error?` · ${j.error}`:"")}),
+  el("div",{className:"bar"},el("i",{style:`width:${pct}%`})),acts)}
 async function download(j,fmt){say("ust","⏳ Đang đóng gói "+fmt.toUpperCase()+"…");
  try{const r=await api(`/api/jobs/${j.id}/download?fmt=${fmt}`);const m=(r.headers.get("Content-Disposition")||"").match(/UTF-8''(.+)$/);
   const u=URL.createObjectURL(await r.blob());el("a",{href:u,download:m?decodeURIComponent(m[1]):"ban-dich."+fmt}).click();setTimeout(()=>URL.revokeObjectURL(u),5000);say("ust","✅ Đã tải xuống.","ok")}

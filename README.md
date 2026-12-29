@@ -35,6 +35,9 @@ Mỗi dòng một cặp: `grace = ân sủng`, hoặc hai cột CSV/TSV (Excel: 
 
 Bước này gọi AI nên tốn hạn mức. Hãy duyệt lại trước khi dùng: AI có thể đề xuất sai.
 
+## 🔀 Lọc glossary từ bản song ngữ
+Bấm **Tải file song ngữ** (DOCX, PDF, EPUB, TXT…): bản gốc và bản dịch xen kẽ đoạn, bảng hai cột hoặc hai cột trang. AI ghi lại cách dịch giả đã dịch tên riêng và thuật ngữ; chỉ nhận cặp mà cả hai vế có thật trong sách. Cặp dịch thoáng được ghi `# ?` và **không được dùng** cho tới khi bạn bỏ dấu đó.
+
 ## Đưa lên GitHub + Render
 1. Tạo repo mới trên GitHub, tải **toàn bộ nội dung bên trong** thư mục này lên (để `Dockerfile` và `render.yaml` nằm ở gốc repo).
 2. Trên Render: **New → Blueprint** → chọn repo → **Apply**. (Hoặc New → Web Service → chọn repo, Language = Docker.)

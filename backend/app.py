@@ -42,7 +42,7 @@ def summary(job):
     for s in job["segments"]:
         u = units[s["unit"]]; u["total"] += 1; u["done"] += bool(s.get("tr"))
     keys = ("id", "name", "ext", "type", "status", "error", "src", "tgt", "settings", "provider")
-    return {"style": job.get("style", "general"), **{k: job[k] for k in keys}, "units": units, "total": len(job["segments"]), "done": sum(bool(s.get("tr")) for s in job["segments"]),
+    return {"style": job.get("style", "general"), "mode": job.get("mode", "translate"), **{k: job[k] for k in keys}, "units": units, "total": len(job["segments"]), "done": sum(bool(s.get("tr")) for s in job["segments"]),
             "kindle": bool(shutil.which("ebook-convert")), "task": job.get("task", "translate"),
             "hl_total": sum(highlight.wanted(s) for s in job["segments"]), "hl_done": sum(highlight.wanted(s) and "hl" in s for s in job["segments"]),
             "hl_count": sum(len(s.get("hl") or []) for s in job["segments"]),
@@ -52,10 +52,11 @@ def summary(job):
 def health(): return {"ok": True}
 
 @app.post("/api/jobs")
-def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form("vi"), glossary: str = Form(""), domain: str = Form(""), style: str = Form("catholic"), glossary_file: UploadFile = File(None)):
+def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form("vi"), glossary: str = Form(""), domain: str = Form(""), style: str = Form("catholic"), glossary_file: UploadFile = File(None), mode: str = Form("translate")):
     name = Path(file.filename or "sach").name
     ext = Path(name).suffix.lower()
-    if ext not in EXTS: raise HTTPException(400, f"Chưa hỗ trợ định dạng {ext or '(không rõ)'}")
+    bitext = mode == "bitext"
+    if ext not in EXTS and not (bitext and ext in (".txt", ".csv", ".tsv", ".md")): raise HTTPException(400, f"Chưa hỗ trợ định dạng {ext or '(không rõ)'}")
     if src not in translator.LANGS or tgt not in translator.LANGS: raise HTTPException(400, "Ngôn ngữ không hỗ trợ")
     if glossary_file:          # danh sách lớn gửi dạng file (ô chữ thường bị giới hạn 1 MB)
         raw = glossary_file.file.read((MAX_GLOSSARY_MB << 20) + 1)
@@ -70,13 +71,19 @@ def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form(
                 size += len(chunk)
                 if size > MAX_MB << 20: raise ValueError(f"File quá lớn (tối đa {MAX_MB} MB).")
                 f.write(chunk)
-        if ext == ".pdf": kind, work = "pdf", raw
+        if ext in (".txt", ".csv", ".tsv", ".md"): kind, work = "text", raw
+        elif ext == ".pdf": kind, work = "pdf", raw
         elif ext in IMG: kind, work = "image", d / "work.pdf"; pdf.image_to_pdf(raw, work)
         elif ext == ".docx": kind, work = "docx", raw
         elif ext == ".doc": kind, work = "docx", docx_fmt.doc_to_docx(raw, d)
         elif ext == ".epub": kind, work = "epub", raw
         else: kind, work = "epub", d / "work.epub"; epub.kindle_to_epub(raw, work, Path(name).stem)
-        if kind in ("pdf", "image"): segs, units = pdf.extract(work, src)
+        if kind == "text":
+            try: lines = raw.read_text(encoding="utf-8-sig").splitlines()
+            except UnicodeDecodeError: raise ValueError("File chữ phải là UTF-8.")
+            segs = [{"id": i, "unit": 0, "text": l.strip(), "kind": "text"} for i, l in enumerate(l for l in lines if l.strip())]; units = [{"label": "Nội dung"}]
+        elif kind in ("pdf", "image"):          # bản song ngữ: OCR trang scan bằng cả hai ngôn ngữ
+            segs, units = pdf.extract(work, f"{pdf.OCR_LANG.get(src, 'eng')}+{pdf.OCR_LANG.get(tgt, 'vie')}" if bitext else src)
         elif kind == "docx": segs, units = docx_fmt.extract(work)
         else: segs, units = epub.extract(work)
         if not segs: raise ValueError("Không tìm thấy chữ để dịch.")
@@ -84,7 +91,7 @@ def create(file: UploadFile = File(...), src: str = Form("en"), tgt: str = Form(
         shutil.rmtree(d, ignore_errors=True); raise HTTPException(400, str(e))
     except Exception as e:
         shutil.rmtree(d, ignore_errors=True); raise HTTPException(400, f"Không đọc được file: {str(e)[:200]}")
-    job = {"id": jid, "name": name, "ext": ext, "type": kind, "work": work.name, "src": src, "tgt": tgt, "domain": domain.strip()[:300], "style": "catholic" if style == "catholic" else "general",
+    job = {"id": jid, "name": name, "ext": ext, "type": kind, "work": work.name, "src": src, "tgt": tgt, "domain": domain.strip()[:300], "style": "catholic" if style == "catholic" else "general", "mode": "bitext" if bitext else "translate",
            "glossary": translator.parse_glossary(glossary), "memory": {}, "segments": segs, "units": units, "status": "ready", "error": "",
            "settings": dict(DEFAULTS), "provider": "", "model": ""}
     with LOCK: JOBS[jid] = job
@@ -98,6 +105,7 @@ def status(jid: str): return summary(get(jid))
 def start(jid: str, provider: str = Form(...), model: str = Form(""), api_key: str = Form("")):
     job = get(jid)
     if provider not in ("gemini", "openai", "demo"): raise HTTPException(400, "Nhà cung cấp không hợp lệ")
+    if job.get("mode") == "bitext": raise HTTPException(400, "Đây là file song ngữ dùng để lọc glossary, không dịch.")
     if provider != "demo" and not api_key.strip(): raise HTTPException(400, "Thiếu API key")
     if not re.fullmatch(r"[\w.\-]{0,80}", model): raise HTTPException(400, "Model ID không hợp lệ")
     with LOCK:
@@ -151,7 +159,8 @@ def scan_terms(jid: str, provider: str = Form(...), model: str = Form(""), api_k
         job.update(status="running", error="", task="glossary")
         stop = threading.Event()
         def work():
-            try: glossary.run(job, api_key, lambda: save(job), stop, provider, model)
+            scan = glossary.run_bitext if job.get("mode") == "bitext" else glossary.run
+            try: scan(job, api_key, lambda: save(job), stop, provider, model)
             except Exception as e:
                 msg = str(e)
                 for k in ai.split_keys(api_key): msg = msg.replace(k, "…")
